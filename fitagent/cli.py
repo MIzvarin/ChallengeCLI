@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import os
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -50,10 +51,20 @@ def main(argv=None, *, from_chat=False):
     parser.add_argument(
         "command",
         nargs="?",
-        choices=["logs", "mcp", "training-mcp"],
-        help="logs — журнал; mcp — планы дня и питания; training-mcp — программы тренировок",
+        choices=["logs", "mcp", "training-mcp", "rag-index", "rag-compare"],
+        help=(
+            "logs — журнал; mcp — планы дня и питания; training-mcp — тренировки; "
+            "rag-index — индекс документации; rag-compare — сравнение индексов"
+        ),
+    )
+    parser.add_argument(
+        "--strategy", nargs="?", const="", help="Для rag-index: построить только fixed или markdown"
     )
     args = parser.parse_args(argv)
+    if args.strategy is not None and (
+        args.command != "rag-index" or args.strategy not in ("fixed", "markdown")
+    ):
+        parser.exit(2, "Параметр --strategy работает с rag-index: укажите fixed или markdown.\n")
     try:
         # Explicit lookup: current directory, then user config. Never walk arbitrary parents.
         load_dotenv(Path.cwd() / ".env")
@@ -61,6 +72,24 @@ def main(argv=None, *, from_chat=False):
         directory = os.environ.get("FITAGENT_DATA_DIR") or str(
             Path.home() / ".local" / "share" / "fitagent"
         )
+    except Exception:
+        parser.exit(
+            1,
+            "Не удалось запустить FitAgent. Проверьте доступ к папке данных и настройки API в .env.\n",
+        )
+    if args.command in ("rag-index", "rag-compare"):
+        from fitagent.rag_cli import run_rag
+
+        try:
+            run_rag(args.command, directory, args.strategy)
+        except ValueError as exc:
+            parser.exit(1, f"{exc}\n")
+        except (OSError, sqlite3.Error):
+            parser.exit(
+                1, "Не удалось открыть или записать индекс. Проверьте папку данных и rag.sqlite3.\n"
+            )
+        return
+    try:
         store = Storage(directory)
         service = build_service(store) if args.command != "logs" else None
     except Exception:
