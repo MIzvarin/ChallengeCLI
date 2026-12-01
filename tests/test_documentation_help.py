@@ -21,6 +21,7 @@ from fitagent.documentation_help import NO_ANSWER, ROUTE_ERROR, UNAVAILABLE, Doc
 from fitagent.memory_schema import MEMORY_ERROR
 from fitagent.rag_chunks import corpus_digest, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL
+from fitagent.rag_search import embedding_query, help_passages
 from fitagent.rag_storage import save_indexes
 from fitagent.storage import CHAT_SESSION_ERROR, Storage
 from fitagent.training_chat import ROUTE_ERROR as TRAINING_ROUTE_ERROR
@@ -72,19 +73,19 @@ def enable_help(directory, service):
     return help_service
 
 
-def route(mode="help", query=PUBLIC_QUERY, parts=()):
-    return {"mode": mode, "help_query": query, "parts": list(parts)}
+def route(query=PUBLIC_QUERY, parts=()):
+    return {"questions": [query] if query else [], "parts": list(parts)}
 
 
 def mixed(*parts):
-    return route("mixed", parts=({"kind": kind, "text": text} for kind, text in parts))
+    return route(parts=({"kind": kind, "text": text} for kind, text in parts))
 
 
 def reply(answer=GUIDANCE, evidence=PROFILE_EVIDENCE):
-    return {"answer": answer, "evidence": evidence}
+    return {"answers": [[{"text": answer, "evidence": evidence}] if answer is not None else []]}
 
 
-def mock_models(client, routing, grounded=None):
+def mock_models(client, routing, grounded=None, approved=None):
     calls = []
 
     def generate(messages, schema, purpose="memory_extraction"):
@@ -95,6 +96,14 @@ def mock_models(client, routing, grounded=None):
             result = routing(payload) if callable(routing) else routing
         elif purpose == "help_answer":
             result = reply() if grounded is None else grounded
+        elif purpose == "help_verify":
+            decisions = approved if approved is not None else [True] * len(payload["claims"])
+            result = {
+                "decisions": {
+                    claim["id"]: {"reason": "Проверка.", "supported": supported}
+                    for claim, supported in zip(payload["claims"], decisions)
+                }
+            }
         elif purpose == "training_program":
             result = proposal()
         elif purpose == "goal_planning":
@@ -121,11 +130,15 @@ def mock_embeddings(status=200, vector=(1.0, 0.0)):
     requests = []
 
     def respond(request):
-        requests.append(json.loads(request.content))
+        payload = json.loads(request.content)
+        requests.append(payload)
         return httpx.Response(
             status,
             json={
-                "data": [{"index": 0, "embedding": vector}],
+                "data": [
+                    {"index": index, "embedding": vector}
+                    for index, _ in enumerate(payload["input"])
+                ],
                 "usage": {"prompt_tokens": 9, "total_tokens": 9},
                 "error": "PRIVATE_PROVIDER_DETAIL",
             },
@@ -179,7 +192,7 @@ def test_tui_answers_during_onboarding_and_restores_help_history():
                 )
                 assert PROFILE_QUESTION in rendered and "чтобы открыть профиль" in rendered
             assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
-        assert [purpose for purpose, _ in calls] == ["help_route", "help_answer"]
+        assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_verify"]
         assert calls[0][1] == {"message": PROFILE_QUESTION}
         assert service.store.token_usage()["input_tokens"] == 9
         assert "PRIVATE" not in service.store.logs()
@@ -206,7 +219,7 @@ def test_help_about_leaving_training_does_not_close_the_draft():
         assert store.chat_messages()[-1]["content"] == answer
         assert [purpose for purpose, _ in calls].count("training_program") == 1
         assert "training_route" not in {purpose for purpose, _ in calls}
-        assert calls[-1][1]["passages"][0] == TRAINING_EVIDENCE
+        assert calls[2][1]["questions"][0]["passages"][0] == TRAINING_EVIDENCE
         service.chat("/training выход")
         assert service.training_chat.draft_id is None
 
@@ -240,9 +253,10 @@ def test_mixed_turn_keeps_full_history_but_passes_only_ordinary_part_for_weight(
             ("assistant", answer),
         ]
         assert requests[0]["input"] == [PUBLIC_QUERY]
-        assert calls[1][1]["question"] == PUBLIC_QUERY and "75" not in str(calls[1][1])
-        assert calls[2][1]["current_user_message"]["content"] == action
-        assert calls[3][1]["current_user_message"] == action
+        assert calls[1][1]["questions"][0]["question"] == PUBLIC_QUERY
+        assert "75" not in str(calls[1][1])
+        assert calls[3][1]["current_user_message"]["content"] == action
+        assert calls[4][1]["current_user_message"] == action
         with store.connect() as db:
             assert db.execute("SELECT message_id, quote FROM fact_sources").fetchall()[0][:] == (
                 rows[0]["id"],
@@ -366,7 +380,11 @@ def test_no_answer_and_embedding_failure_have_distinct_messages():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
         index = enable_help(directory, service)
-        for unsupported in (reply(None, ""), reply("Выжмите кнопку X.", "Цитата выдумана")):
+        for unsupported in (
+            reply(None, ""),
+            reply("Выжмите кнопку X.", "Цитата выдумана"),
+            reply("Open the profile with /profile."),
+        ):
             calls = mock_models(client, route(), unsupported)
             with mock_embeddings() as requests:
                 assert service.chat(PROFILE_QUESTION) == NO_ANSWER
@@ -382,6 +400,46 @@ def test_no_answer_and_embedding_failure_have_distinct_messages():
         assert not requests
 
 
+def test_compound_help_retrieves_each_question_and_drops_an_unbacked_claim():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        enable_help(directory, service)
+        questions = [PROFILE_QUESTION, "Что делает команда `/training выход`?"]
+        draft = {
+            "answers": [
+                [
+                    {"text": GUIDANCE, "evidence": PROFILE_EVIDENCE},
+                    {"text": "Пароль меняется в чате.", "evidence": PROFILE_EVIDENCE},
+                ],
+                [{"text": TRAINING_EVIDENCE, "evidence": TRAINING_EVIDENCE}],
+            ]
+        }
+        calls = mock_models(
+            client, {"questions": questions, "parts": []}, draft, [True, False, True]
+        )
+        service.start_chat()
+        state = service.onboarding.state()
+        with mock_embeddings() as requests:
+            answer = service.chat("Где открыть профиль и что делает `/training выход`?")
+        assert answer == f"{GUIDANCE}\n\n{TRAINING_EVIDENCE}"
+        assert [request["input"] for request in requests] == [questions]
+        assert [group["question"] for group in calls[1][1]["questions"]] == questions
+        assert len(calls[2][1]["claims"]) == 3 and service.onboarding.state() == state
+
+
+def test_help_search_includes_exact_command_even_outside_dense_top_three():
+    command = "`/clear` удаляет профиль и историю."
+    metadata = "- Исходный файл: `clear.py`\n- Версия документа: 0.1.0"
+    texts = [metadata, "Первая тема.", "Вторая тема.", "Третья тема.", command]
+    rows = [
+        {"text": text, "vector": (0.0, 1.0) if text == command else (1.0, 0.0)} for text in texts
+    ]
+    (result,) = help_passages(rows, ["Что удаляет /clear?"], [(1.0, 0.0)])
+    assert command in result and metadata not in result
+    assert embedding_query("Как выйти из FitAgent?") == "Как выйти из приложение?"
+    assert embedding_query("Что показывает `fitagent logs`?") == "Что показывает `fitagent logs`?"
+
+
 def test_fixed_only_index_and_non_help_turn_do_not_request_embeddings():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
@@ -393,9 +451,7 @@ def test_fixed_only_index_and_non_help_turn_do_not_request_embeddings():
         service.documentation_help = guide
         calls = mock_models(
             client,
-            lambda payload: (
-                route() if payload["message"] == PROFILE_QUESTION else route("ordinary", "")
-            ),
+            lambda payload: route() if payload["message"] == PROFILE_QUESTION else route(""),
         )
         with mock_embeddings() as requests:
             assert service.chat(PROFILE_QUESTION) == UNAVAILABLE
@@ -440,7 +496,6 @@ def test_invalid_mixed_route_cannot_invent_actions_or_write_to_a_cleared_session
         assert not store.chat_messages()
         question = PROFILE_QUESTION + " " + action
         bad_query = route(
-            "mixed",
             query=question,
             parts=[
                 {"kind": "help", "text": PROFILE_QUESTION + " "},
