@@ -21,6 +21,13 @@ from fitagent.state_storage import (
 from fitagent.tokens import collect_usage
 from fitagent.topic_storage import initialize_topics
 
+CHAT_SESSION_ERROR = "Данные очищены в другом окне. Откройте чат заново."
+
+
+def session_matches(db, session):
+    row = db.execute("SELECT value FROM settings WHERE key='session'").fetchone()
+    return row is not None and row[0] == session
+
 
 class Storage:
     """Single-user storage; each operation owns its connection for worker safety."""
@@ -176,8 +183,12 @@ class Storage:
                 (next_date,),
             )
 
-    def message(self, role, content, now, status="complete"):
+    def message(self, role, content, now, status="complete", *, session=None):
         with self.connect() as db:
+            if session is not None:
+                db.execute("BEGIN IMMEDIATE")
+                if not session_matches(db, session):
+                    raise ValueError(CHAT_SESSION_ERROR)
             cursor = db.execute(
                 "INSERT INTO messages(day,created_at,role,content,status) VALUES (?,?,?,?,?)",
                 (now.date().isoformat(), now.isoformat(), role, content, status),
@@ -185,25 +196,51 @@ class Storage:
             return cursor.lastrowid
 
     def save_training_exchange(self, session, question, response, now):
+        return self.save_exchange(session, question, response, now, "training")
+
+    def save_exchange(self, session, question, response, now, status):
         day, stamp = now.date().isoformat(), now.isoformat()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            current = db.execute("SELECT value FROM settings WHERE key='session'").fetchone()
-            if current is None or current[0] != session:
+            if not session_matches(db, session):
                 return False
             db.executemany(
-                "INSERT INTO messages(day,created_at,role,content,status) VALUES (?,?,?,?,'training')",
-                ((day, stamp, "user", question), (day, stamp, "assistant", response)),
+                "INSERT INTO messages(day,created_at,role,content,status) VALUES (?,?,?,?,?)",
+                (
+                    (day, stamp, "user", question, status),
+                    (day, stamp, "assistant", response, status),
+                ),
             )
         return True
+
+    def save_failed_help(self, session, message_id, response, now):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not session_matches(db, session):
+                raise ValueError(CHAT_SESSION_ERROR)
+            source = db.execute(
+                "UPDATE messages SET status='failed' WHERE id=? AND role='user' AND status='pending'",
+                (message_id,),
+            )
+            if not source.rowcount:
+                raise ValueError("Вопрос уже обработан или удалён. Отправьте новый вопрос.")
+            db.execute(
+                "INSERT INTO messages(day,created_at,role,content,status) "
+                "VALUES (?,?,'assistant',?,'help')",
+                (now.date().isoformat(), now.isoformat(), response),
+            )
 
     def training_paused(self):
         with self.connect() as db:
             program = read_training_program(db)
         return bool(program and program.get("paused_turns"))
 
-    def set_status(self, message_id, status):
+    def set_status(self, message_id, status, *, session=None):
         with self.connect() as db:
+            if session is not None:
+                db.execute("BEGIN IMMEDIATE")
+                if not session_matches(db, session):
+                    return
             db.execute("UPDATE messages SET status=? WHERE id=?", (status, message_id))
 
     def chat_messages(self, *, now=None):

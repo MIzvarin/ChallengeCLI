@@ -12,6 +12,7 @@ from fitagent.domain import (
 )
 from fitagent.goal_state import initial_state
 from fitagent.memory import project
+from fitagent.storage import CHAT_SESSION_ERROR, session_matches
 from fitagent.training import INVITATION
 
 QUESTIONS = (
@@ -61,6 +62,7 @@ FACT_FIELDS = {
     "medications": ("medications", "reported_regimen", "Принимаемые лекарства"),
     "training": ("training_routine", "reported_routine", "Текущий режим тренировок"),
 }
+FORMATTED_FIELDS = {"birth_date", "height", "weight", "sex", "target", "wake_time"}
 FIELD_NAMES = {
     "дата рождения": "birth_date",
     "рост": "height",
@@ -95,8 +97,12 @@ class ChatOnboarding:
             row = db.execute("SELECT value FROM chat_state WHERE key='onboarding'").fetchone()
         return json.loads(row[0]) if row else None
 
-    def write_state(self, state):
+    def write_state(self, state, *, session=None):
         with self.store.connect() as db:
+            if session is not None:
+                db.execute("BEGIN IMMEDIATE")
+                if not session_matches(db, session):
+                    raise ValueError(CHAT_SESSION_ERROR)
             db.execute(
                 "INSERT OR REPLACE INTO chat_state VALUES ('onboarding',?)",
                 (json.dumps(state, ensure_ascii=False),),
@@ -112,13 +118,13 @@ class ChatOnboarding:
             return dict(QUESTIONS)[field]
         return "Ответы собраны. Напишите «сохранить», чтобы повторить проверку. Для исправления: «цель: ...», «аллергии: ...», «лекарства: ...» или название другого поля и новый ответ."
 
-    def start(self):
+    def start(self, *, session=None):
         if self.store.latest("profiles"):
             return None
         state = self.state()
         if state is None:
             state = {"answers": {}, "sources": {}}
-            self.write_state(state)
+            self.write_state(state, session=session)
             return (
                 "Давайте заполним профиль и короткий опрос в чате — по одному вопросу. "
                 "Сведения хранятся локально; для ответов и проверки безопасности передаются API Go. "
@@ -196,10 +202,10 @@ class ChatOnboarding:
         memory["weight_source_message_id"] = state["sources"]["weight"]
         return memory
 
-    def respond(self, text):
+    def respond(self, text, *, session=None, source_id=None):
         state = self.state()
         if state is None:
-            self.start()
+            self.start(session=session)
             state = self.state()
         answers = state["answers"]
         original = text
@@ -211,11 +217,17 @@ class ChatOnboarding:
         else:
             name = self.next_field(state)
         if name is not None:
+            if source_id is not None and name in FORMATTED_FIELDS:
+                # The mixed reply can mark the end of a sentence around a formatted value.
+                text = text.rstrip(" .;,")
             value = self.validate_answer(name, text)
-            source = self.store.message("user", original, self.service.clock(), "onboarding")
+            if source_id is None:
+                source_id = self.store.message(
+                    "user", original, self.service.clock(), "onboarding", session=session
+                )
             answers[name] = value
-            state["sources"][name] = source
-            self.write_state(state)
+            state["sources"][name] = source_id
+            self.write_state(state, session=session)
         elif text.casefold() not in {"сохранить", "подтверждаю"}:
             return self.prompt(state)
         if any(key not in answers for key, _ in QUESTIONS):
@@ -228,6 +240,8 @@ class ChatOnboarding:
             now=self.service.clock(),
         )
         memory = self.candidate(state)
+        if session is not None and memory["session"] != session:
+            raise ValueError(CHAT_SESSION_ERROR)
         result = self.service.safety.check(
             "onboarding", answers["goal"], memory, profile, report_only=True
         )

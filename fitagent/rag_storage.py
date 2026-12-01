@@ -1,6 +1,7 @@
 """SQLite persistence for the two documentation indexes."""
 
 import json
+import math
 import os
 import sqlite3
 import struct
@@ -155,41 +156,58 @@ def save_indexes(path, endpoint, model, checksum, indexes):
 
 
 def load_comparable_indexes(path, endpoint, model, checksum):
+    return _load_indexes(path, endpoint, model, checksum, STRATEGIES)
+
+
+def load_markdown_index(path, endpoint, model, checksum):
+    _, indexes, dimensions = _load_indexes(path, endpoint, model, checksum, ("markdown",))
+    return indexes["markdown"], dimensions
+
+
+def _load_indexes(path, endpoint, model, checksum, strategies):
     if not path.is_file():
         raise ValueError("Индекс ещё не создан. Сначала запустите fitagent rag-index.")
+    rebuild = (
+        "Пересоберите оба индекса."
+        if strategies == STRATEGIES
+        else "Запустите fitagent rag-index --strategy markdown."
+    )
     with closing(_connect_index(path, "ro")) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         if not _check_schema(db):
             raise ValueError("Индекс ещё не создан. Сначала запустите fitagent rag-index.")
-        metadata = {row["strategy"]: dict(row) for row in db.execute("SELECT * FROM rag_indexes")}
-        if not all(strategy in metadata for strategy in STRATEGIES):
-            raise ValueError("Нужны оба варианта индекса. Запустите fitagent rag-index.")
+        placeholders = ",".join("?" for _ in strategies)
+        metadata = {
+            row["strategy"]: dict(row)
+            for row in db.execute(
+                f"SELECT * FROM rag_indexes WHERE strategy IN ({placeholders})", strategies
+            )
+        }
+        if not all(strategy in metadata for strategy in strategies):
+            if strategies == STRATEGIES:
+                raise ValueError("Нужны оба варианта индекса. Запустите fitagent rag-index.")
+            raise ValueError(f"Индекс markdown ещё не создан. {rebuild}")
         expected = {
             "endpoint": endpoint,
             "model": model,
-            "corpus_sha256": checksum,
             "chunk_size": CHUNK_SIZE,
             "overlap": OVERLAP,
         }
-        for strategy in STRATEGIES:
+        if checksum is not None:
+            expected["corpus_sha256"] = checksum
+        dimensions = metadata[strategies[0]]["dimensions"]
+        for strategy in strategies:
             entry = metadata[strategy]
             if any(entry[key] != value for key, value in expected.items()):
-                raise ValueError(
-                    "Документация, модель или настройки изменились. Пересоберите оба индекса."
-                )
+                raise ValueError(f"Документация, модель или настройки изменились. {rebuild}")
             if entry.get("strategy_version", 1) != STRATEGY_VERSIONS[strategy]:
                 raise ValueError(
                     f"Способ разбиения {strategy} изменился. "
                     f"Запустите fitagent rag-index --strategy {strategy}."
                 )
-        dimensions = metadata["fixed"]["dimensions"]
-        if (
-            type(dimensions) is not int
-            or dimensions <= 0
-            or dimensions != metadata["markdown"]["dimensions"]
-        ):
-            raise ValueError("Размерность индексов различается. Пересоберите оба индекса.")
+            if type(dimensions) is not int or dimensions <= 0 or entry["dimensions"] != dimensions:
+                raise ValueError(f"Размерность индекса не подходит. {rebuild}")
         try:
             unpack = struct.Struct(f"<{dimensions}f").unpack
             indexes = {
@@ -201,10 +219,19 @@ def load_comparable_indexes(path, endpoint, model, checksum):
                         (strategy,),
                     )
                 ]
-                for strategy in STRATEGIES
+                for strategy in strategies
             }
         except (OverflowError, struct.error, TypeError):
-            raise ValueError("Не удалось прочитать векторы. Пересоберите оба индекса.") from None
+            raise ValueError(f"Не удалось прочитать векторы. {rebuild}") from None
         if not all(indexes.values()):
-            raise ValueError("В индексе не хватает фрагментов. Пересоберите оба индекса.")
+            raise ValueError(f"В индексе не хватает фрагментов. {rebuild}")
+        if any(
+            not isinstance(row["text"], str)
+            or not row["text"].strip()
+            or not any(row["vector"])
+            or not all(map(math.isfinite, row["vector"]))
+            for rows in indexes.values()
+            for row in rows
+        ):
+            raise ValueError(f"В индексе есть повреждённые фрагменты. {rebuild}")
     return metadata, indexes, dimensions

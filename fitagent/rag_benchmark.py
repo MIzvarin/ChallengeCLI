@@ -1,8 +1,7 @@
 """Small, reproducible retrieval comparison against FitAgent's own docs."""
 
-import heapq
-
 from fitagent.rag_chunks import MARKDOWN, STRATEGIES
+from fitagent.rag_search import top_chunks
 
 # Each answer needs all evidence groups. A group can have alternative sources,
 # and separate groups can be satisfied by different top-3 hits.
@@ -82,19 +81,12 @@ def validate_questions(documents):
             )
 
 
-def _top_three(rows, vector):
-    # Both vectors are normalized by the API client before scoring or storage.
-    return heapq.nlargest(
-        3, rows, key=lambda row: sum(left * right for left, right in zip(row["vector"], vector))
-    )
-
-
 def compare_indexes(indexes, vectors):
     hits = dict.fromkeys(STRATEGIES, 0)
     for (question, evidence), vector in zip(QUESTIONS, vectors):
         print(f"\n{question}")
         for strategy in STRATEGIES:
-            top = _top_three(indexes[strategy], vector)
+            top = top_chunks(indexes[strategy], vector)
             found_texts = [(row["source"], _normalized(row["text"])) for row in top]
             found = all(
                 any(

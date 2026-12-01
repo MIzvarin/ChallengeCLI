@@ -341,11 +341,13 @@ class FactMemory:
                 "и повторите вопрос. Ничего не удалено автоматически."
             )
 
-    def prepare(self, message_id, question, topics=None, *, daily_plan=""):
+    def prepare(self, message_id, question, topics=None, *, daily_plan="", source_text=None):
         snapshot = self.repository.load(self.clock())
         topics = topics or TopicRouter(self.store, self.clock)
         topic_snapshot = topics.repository.snapshot()
-        source_date = self.repository.pending_source(message_id, question)
+        source_date = self.repository.pending_source(
+            message_id, question if source_text is None else source_text
+        )
         # Expired facts remain in the matching inventory, never silently discarded.
         self.check_inventory(snapshot)
         payload = json.dumps(
@@ -383,6 +385,10 @@ class FactMemory:
                 self.clock(),
                 previous_versions=snapshot["previous_versions"],
             )
+            if source_text is not None and any(
+                operation["source_quote"] not in source_text for operation in operations
+            ):
+                raise ValueError(MEMORY_ERROR)
             pending_safety, pending_facts, immediate = [], [], []
             for operation in operations:
                 old = resolve_fact(

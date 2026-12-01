@@ -9,6 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from fitagent.documentation_help import DocumentationHelp
 from fitagent.nutrition import NutritionShopping
 from fitagent.provider import DEFAULT_MODEL, ModelClient
 from fitagent.service import FitnessService
@@ -42,7 +43,12 @@ def build_service(store):
         return asyncio.run(request_training(store.directory, name, arguments))
 
     return FitnessService(
-        store, client, nutrition=nutrition, chat_plan=chat_plan, training_request=training_request
+        store,
+        client,
+        nutrition=nutrition,
+        chat_plan=chat_plan,
+        training_request=training_request,
+        documentation_help=DocumentationHelp(store, client, audit),
     )
 
 

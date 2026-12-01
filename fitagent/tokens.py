@@ -65,7 +65,7 @@ def collect_usage(events, include_history=False):
         incomplete = None in counts.values()
         if incomplete:
             report["incomplete_requests"] += 1
-        if request.get("purpose") in ("answer", "nutrition_plan"):
+        if request.get("purpose") in ("answer", "nutrition_plan", "help_answer"):
             report["last_answer"] = counts
         if include_history:
             report["history"].append(

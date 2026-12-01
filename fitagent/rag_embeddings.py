@@ -2,8 +2,11 @@
 
 import math
 import os
+from uuid import uuid4
 
 import httpx
+
+from fitagent.tokens import api_usage
 
 GO_EMBEDDINGS_URL = "https://opencode.ai/inference/go/openai/v1/embeddings"
 DEFAULT_EMBEDDING_MODEL = "qwen3-embedding-8b"
@@ -35,11 +38,14 @@ def embedding_settings():
     return endpoint, model, key
 
 
-def embed_texts(client, settings, texts):
+def embed_texts(client, settings, texts, *, audit=None):
     endpoint, model, key = settings
     vectors = []
     for start in range(0, len(texts), BATCH_SIZE):
         batch = texts[start : start + BATCH_SIZE]
+        if audit is not None:
+            request = {"purpose": "help_embeddings", "request_id": str(uuid4())}
+            audit("api_request", request)
         try:
             response = client.post(
                 endpoint,
@@ -57,7 +63,10 @@ def embed_texts(client, settings, texts):
         if response.status_code != 200:
             raise ValueError("API эмбеддингов не выполнил запрос. Проверьте адрес и имя модели.")
         try:
-            vectors.extend(_ordered_vectors(response.json()["data"], len(batch)))
+            data = response.json()
+            if audit is not None:
+                audit("api_usage", {**request, **api_usage(data), "output_tokens": 0})
+            vectors.extend(_ordered_vectors(data["data"], len(batch)))
         except (ValueError, KeyError, TypeError, OverflowError):
             raise ValueError(
                 "API эмбеддингов вернул неверные векторы. Проверьте модель и повторите команду."

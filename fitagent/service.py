@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timedelta
 
 from fitagent.chat_actions import ChatActions
+from fitagent.chat_flow import chat_turn
 from fitagent.daily_plan import daily_plan_context
 from fitagent.domain import (
     SYSTEM_PROMPT,
@@ -16,15 +17,14 @@ from fitagent.domain import (
     token_bound,
     validate_profile,
 )
-from fitagent.goal_workflow import ACCEPT_PLAN, GoalWorkflow
+from fitagent.goal_workflow import GoalWorkflow
 from fitagent.meal_plan import plan_from_context
 from fitagent.memory import CONTEXT_RULES, FactMemory
 from fitagent.memory_schema import reported_order
 from fitagent.onboarding import ChatOnboarding
 from fitagent.safety import SafetyGuard
+from fitagent.storage import CHAT_SESSION_ERROR
 from fitagent.topics import TOPIC_CONTEXT_RULES, TopicRouter
-from fitagent.training import ACCEPT as ACCEPT_TRAINING
-from fitagent.training import PROFILE_ERROR as TRAINING_PROFILE_ERROR
 from fitagent.training_chat import TrainingChat
 
 HISTORY_LIMIT = 50_000
@@ -33,7 +33,15 @@ SUMMARY_LIMIT = 20_000
 
 class FitnessService:
     def __init__(
-        self, store, client, clock=None, nutrition=None, chat_plan=None, training_request=None
+        self,
+        store,
+        client,
+        clock=None,
+        nutrition=None,
+        chat_plan=None,
+        training_request=None,
+        *,
+        documentation_help=None,
     ):
         self.store, self.client = store, client
         self.chat_plan = chat_plan
@@ -47,6 +55,7 @@ class FitnessService:
         self.onboarding = ChatOnboarding(self)
         self.training_request = training_request
         self.training_chat = TrainingChat(self)
+        self.documentation_help = documentation_help
 
     def training_tool(self, name, arguments):
         if self.training_request is not None:
@@ -115,31 +124,10 @@ class FitnessService:
         return None
 
     def chat(self, text):
-        text = text.strip()
-        if not text:
-            raise ValueError("Введите ответ или вопрос.")
-        session = self.store.session_id()
-        if not self.current_profile() or self.onboarding.state() is not None:
-            command = text.casefold()
-            if command in {"/training", ACCEPT_TRAINING} or command.startswith("/training "):
-                raise ValueError(TRAINING_PROFILE_ERROR)
-            response = self.onboarding.respond(text)
-            self.store.message("assistant", response, self.clock(), "onboarding")
-            return response
-        if text.startswith(("/confirm", "/cancel")):
-            response = self.actions.command(text)
-            self.store.message("user", text, self.clock(), "control")
-            self.store.message("assistant", response, self.clock(), "control")
-            return response
-        if text.casefold() == ACCEPT_PLAN:
-            return self.workflow.confirm(text)
-        response = self.training_chat.respond(text)
-        if response is not None:
-            if not self.store.save_training_exchange(session, text, response, self.clock()):
-                self.training_chat.reset()
-                raise ValueError("Данные очищены в другом окне. Откройте чат заново.")
-            return response
-        return self.answer(text, manage_goal=True)
+        return self.chat_with_source(text)[0]
+
+    def chat_with_source(self, text):
+        return chat_turn(self, text)
 
     def audit(self, kind, details):
         self.store.event(kind, details, self.clock())
@@ -350,6 +338,18 @@ class FitnessService:
             self.audit("facts_read", {"fact_ids": [fact["id"] for fact in facts]})
 
     def answer(self, question, *, manage_goal=False, explicit_plan=False):
+        return self._answer(question, manage_goal=manage_goal, explicit_plan=explicit_plan)[0]
+
+    def _answer(
+        self,
+        question,
+        *,
+        manage_goal=False,
+        explicit_plan=False,
+        source_text=None,
+        help_prefix="",
+        session=None,
+    ):
         question = question.strip()
         if not question:
             raise ValueError("Введите вопрос.")
@@ -357,13 +357,24 @@ class FitnessService:
             raise ValueError("Сначала заполните профиль в чате.")
         system = self.system()
         now = self.clock()
-        message_id = self.store.message("user", question, now, "pending")
+        message_id = self.store.message(
+            "user", source_text or question, now, "pending", session=session
+        )
         try:
             # Use the current clock even when tests or callers replace it after construction.
             self.memory.clock = self.clock
             self.topics.clock = self.clock
             daily = daily_plan_context(self.store, now, question, message_id)
-            memory = self.memory.prepare(message_id, question, topics=self.topics, daily_plan=daily)
+            memory = self.memory.prepare(
+                message_id, question, topics=self.topics, daily_plan=daily, source_text=source_text
+            )
+            if session is not None and session != memory["session"]:
+                raise ValueError(CHAT_SESSION_ERROR)
+
+            def finish(response):
+                full_response = self.workflow.complete(memory, message_id, help_prefix + response)
+                return full_response, message_id
+
             profile = self.profile_for_memory(memory)
             goal = self.store.latest("goals")
             system = self.system({"profile": profile, "goal": goal})
@@ -415,7 +426,7 @@ class FitnessService:
                         history,
                         safety_result,
                     )
-                    return self.workflow.complete(memory, message_id, response)
+                    return finish(response)
             independent_menu = (
                 nutrition_request["action"] == "shop" and not nutrition_request["goal_related"]
             )
@@ -443,7 +454,7 @@ class FitnessService:
                             "shop": shop,
                         }
                     )
-                return self.workflow.complete(memory, message_id, response)
+                return finish(response)
             if manage_goal and not independent_menu:
                 memory["goal_managed"] = True
                 response = self.workflow.handle(goal, question, memory, profile, history)
@@ -475,7 +486,7 @@ class FitnessService:
                                 proposal,
                                 keep_plan=True,
                             )
-                    return self.workflow.complete(memory, message_id, response)
+                    return finish(response)
             if manage_goal or independent_menu:
                 system += self.workflow.context(goal)
                 if goal:
@@ -535,9 +546,14 @@ class FitnessService:
                 safety_result,
                 proposal,
             )
-            return self.workflow.complete(memory, message_id, response)
-        except Exception:
-            self.store.set_status(message_id, "failed")
+            return finish(response)
+        except Exception as exc:
+            if help_prefix and isinstance(exc, ValueError) and str(exc) != CHAT_SESSION_ERROR:
+                response = help_prefix + str(exc)
+                self.store.save_failed_help(session, message_id, response, self.clock())
+                self.audit("answer_failed", {"message_id": message_id})
+                return response, None
+            self.store.set_status(message_id, "failed", session=session)
             self.audit("answer_failed", {"message_id": message_id})
             raise
 

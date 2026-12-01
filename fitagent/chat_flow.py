@@ -1,0 +1,71 @@
+"""Dispatch chat turns and keep documentation help separate from actions."""
+
+from fitagent.goal_workflow import ACCEPT_PLAN
+from fitagent.storage import CHAT_SESSION_ERROR
+from fitagent.training import ACCEPT as ACCEPT_TRAINING
+from fitagent.training import PROFILE_ERROR as TRAINING_PROFILE_ERROR
+
+
+def chat_turn(service, text):
+    original = text.strip()
+    if not original:
+        raise ValueError("Введите ответ или вопрос.")
+    session = service.store.session_id()
+    text, help_prefix = original, ""
+    if service.documentation_help is not None:
+        text, help_prefix = service.documentation_help.prepare_turn(
+            original, session, service.clock
+        )
+        if not text:
+            return help_prefix, None
+    return _dispatch(service, text, original, help_prefix, session)
+
+
+def _dispatch(service, text, original, help_prefix, session):
+    store = service.store
+    command = text.casefold()
+    if not service.current_profile() or service.onboarding.state() is not None:
+        if command in {"/training", ACCEPT_TRAINING} or command.startswith("/training "):
+            raise ValueError(TRAINING_PROFILE_ERROR)
+        return _onboarding_reply(service, text, original, help_prefix, session), None
+    if text.startswith(("/confirm", "/cancel")):
+        response = service.actions.command(text)
+        store.message("user", text, service.clock(), "control")
+        store.message("assistant", response, service.clock(), "control")
+        return response, None
+    if command == ACCEPT_PLAN:
+        return service.workflow.confirm(text), None
+    try:
+        response = service.training_chat.respond(text)
+    except ValueError as exc:
+        if not help_prefix or str(exc) == CHAT_SESSION_ERROR:
+            raise
+        response = help_prefix + str(exc)
+        if not store.save_exchange(session, original, response, service.clock(), "help"):
+            raise ValueError(CHAT_SESSION_ERROR) from None
+        return response, None
+    if response is None:
+        return service._answer(
+            text, manage_goal=True, source_text=original, help_prefix=help_prefix, session=session
+        )
+    response = help_prefix + response
+    if not store.save_training_exchange(session, original, response, service.clock()):
+        service.training_chat.reset()
+        raise ValueError(CHAT_SESSION_ERROR)
+    return response, None
+
+
+def _onboarding_reply(service, text, original, help_prefix, session):
+    store = service.store
+    source_id = None
+    if help_prefix:
+        source_id = store.message("user", original, service.clock(), "onboarding", session=session)
+    try:
+        response = service.onboarding.respond(text, session=session, source_id=source_id)
+    except ValueError as exc:
+        if not help_prefix or str(exc) == CHAT_SESSION_ERROR:
+            raise
+        response = str(exc)
+    response = help_prefix + response
+    store.message("assistant", response, service.clock(), "onboarding", session=session)
+    return response

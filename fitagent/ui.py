@@ -355,6 +355,7 @@ class FitAgentApp(App):
                 log.write(f"Изменение: {rows[-1]['weight'] - rows[0]['weight']:+.1f} кг")
         elif text == "/help":
             self.query_one("#chat", RichLog).write(
+                "Вопрос о работе FitAgent можно написать обычным сообщением.\n"
                 "/plan [условия] — составить программу питания через MCP FitAgent.\n"
                 "/plan последняя корзина — показать сохранённую корзину.\n"
                 "/training [условия] — составить программу тренировок; /training выход — закрыть согласование.\n"
@@ -415,13 +416,13 @@ class FitAgentApp(App):
             had_profile = bool(self.service.current_profile())
             if had_profile:
                 was_training_paused = self.service.store.training_paused()
-            normal_turn = had_profile and not text.startswith("/")
+            message_id = None
             if text == "/plan" or text.startswith("/plan "):
                 answer = await request_plan(self.service.store.directory, text[5:].strip())
             else:
-                answer = await asyncio.to_thread(self.service.chat, text)
+                answer, message_id = await asyncio.to_thread(self.service.chat_with_source, text)
             try:
-                notice = self.service.topics.repository.notice() if normal_turn else None
+                notice = self.service.topics.repository.notice(message_id) if message_id else None
             except Exception:
                 notice = None
                 log.write(
