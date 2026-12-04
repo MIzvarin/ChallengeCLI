@@ -67,7 +67,9 @@ def command_descriptions(rows):
                     words.append(word)
                 label = " ".join(words)
                 if label:
-                    descriptions.setdefault(label, set()).add(token.content)
+                    descriptions.setdefault(label, {}).setdefault(
+                        token.content, {**row, "excerpt": token.content}
+                    )
     return descriptions
 
 
@@ -79,7 +81,7 @@ def command_passage(descriptions, command):
             return None
         (command,) = similar
     matches = descriptions[command]
-    return next(iter(matches)) if len(matches) == 1 else None
+    return next(iter(matches.values())) if len(matches) == 1 else None
 
 
 def top_chunks(rows, vector):
@@ -121,16 +123,12 @@ def help_passages(rows, questions, vectors):
         keywords = set(_terms(question)) - {"fitagent"}
         weights = {term: term_weights[term] for term in keywords & term_weights.keys()}
         ranked = (
-            (_bm25_score(counts, weights, factor), row["text"])
+            (_bm25_score(counts, weights, factor), row)
             for (row, counts), factor in zip(indexed, length_factors)
         )
         lexical = heapq.nlargest(3, (item for item in ranked if item[0] > 0), key=lambda x: x[0])
-        passages.append(
-            list(
-                dict.fromkeys(
-                    [row["text"] for row in top_chunks(eligible, vector)]
-                    + [text for _, text in lexical]
-                )
-            )
-        )
+        unique = {}
+        for row in top_chunks(eligible, vector) + [row for _, row in lexical]:
+            unique.setdefault(row["text"], row)
+        passages.append(list(unique.values()))
     return passages

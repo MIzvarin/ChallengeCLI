@@ -12,7 +12,7 @@ import httpx
 from fitagent.domain import PROFILE_SEX_OPTIONS
 from fitagent.goal_workflow import ACCEPT_PLAN
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
-from fitagent.rag_answer import grounded_answers
+from fitagent.rag_answer import format_grounded_answer, grounded_answers
 from fitagent.rag_chunks import corpus_digest, read_documentation
 from fitagent.rag_embeddings import embed_texts, embedding_settings
 from fitagent.rag_rerank import rerank_passages
@@ -31,7 +31,8 @@ ROUTE_ERROR = (
     "Не удалось определить, относится ли сообщение к справке. "
     "Повторите сообщение или введите /help для списка команд."
 )
-NO_ANSWER = "В документации FitAgent не нашёл ответа на этот вопрос."
+CLARIFY = "Уточните, о какой команде или действии в FitAgent вы спрашиваете."
+NO_ANSWER = f"Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. {CLARIFY}"
 UNAVAILABLE = "Поиск по документации сейчас недоступен. Для списка команд введите /help."
 SEARCH_LITERALS = re.compile(
     r"(?<![\w/])[/.]?[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*"
@@ -262,9 +263,9 @@ class DocumentationHelp:
             passages = {}
             for question, route in questions.items():
                 command = route["describe_command"]
-                description = command_passage(descriptions, command) if command else None
-                if description:
-                    passages[question] = [description]
+                passage = command_passage(descriptions, command) if command else None
+                if passage:
+                    passages[question] = [passage]
             direct = tuple(passages)
             pending = {
                 question: route["search_query"]
@@ -303,13 +304,15 @@ class DocumentationHelp:
         parts = []
         for question in questions:
             if question in answers:
-                parts.append(answers[question])
+                parts.append(format_grounded_answer(answers[question]))
             elif question in unavailable:
                 parts.append(
                     f"Справка по вопросу «{question}» сейчас недоступна. Повторите его позже."
                 )
             else:
-                parts.append(f"В документации не нашёл ответа на вопрос «{question}».")
+                parts.append(
+                    f"Не знаю: в документации нет ответа на вопрос «{question}». {CLARIFY}"
+                )
         return "\n\n".join(parts)
 
     def _ranked_passages(self, rows, dimensions, settings, queries_by_question):

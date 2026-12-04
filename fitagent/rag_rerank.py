@@ -68,7 +68,7 @@ def rerank_scores(client, key, question, passages, *, audit):
 def rerank_passages(client, key, question, passages, *, audit):
     if not passages:
         return []
-    scores = rerank_scores(client, key, question, passages, audit=audit)
+    scores = rerank_scores(client, key, question, [row["text"] for row in passages], audit=audit)
     if max(scores) < RERANK_THRESHOLD:
         return []
     ranked = sorted(zip(scores, passages), key=lambda item: item[0], reverse=True)

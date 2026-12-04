@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,7 +18,13 @@ from test_training import proposal
 from textual.widgets import Input, RichLog
 
 from fitagent.cli import build_service
-from fitagent.documentation_help import NO_ANSWER, ROUTE_ERROR, UNAVAILABLE, DocumentationHelp
+from fitagent.documentation_help import (
+    CLARIFY,
+    NO_ANSWER,
+    ROUTE_ERROR,
+    UNAVAILABLE,
+    DocumentationHelp,
+)
 from fitagent.memory_schema import MEMORY_ERROR
 from fitagent.rag_chunks import corpus_digest, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL
@@ -28,7 +35,7 @@ from fitagent.rag_search import (
     embedding_query,
     help_passages,
 )
-from fitagent.rag_storage import save_indexes
+from fitagent.rag_storage import load_markdown_index, save_indexes
 from fitagent.storage import CHAT_SESSION_ERROR, Storage
 from fitagent.training_chat import ROUTE_ERROR as TRAINING_ROUTE_ERROR
 from fitagent.ui import FitAgentApp
@@ -101,6 +108,36 @@ def reply(answer=GUIDANCE, evidence=PROFILE_EVIDENCE):
     return {"answers": [[{"text": answer, "evidence": evidence}] if answer is not None else []]}
 
 
+def cite_draft(draft, groups):
+    answers = []
+    for claims, group in zip(draft["answers"], groups):
+        passages = group["passages"]
+        cited = []
+        for claim in claims:
+            row = next(
+                (row for row in passages if claim["evidence"] in " ".join(row["text"].split())),
+                passages[0],
+            )
+            cited.append(
+                {
+                    "source": row["source"],
+                    "chunk_id": row["chunk_id"],
+                    "evidence_first_line": 1,
+                    "evidence_last_line": 1201,
+                    **claim,
+                }
+            )
+        answers.append(cited)
+    return {"answers": answers}
+
+
+def assert_cited_answer(answer, text=GUIDANCE, source="README.md", evidence=PROFILE_EVIDENCE):
+    assert answer.startswith(f"{text}\n\n**Источники**\n\n")
+    assert re.search(rf"\d+\. `{re.escape(source)}` .*чанк `[a-f0-9]{{64}}`", answer)
+    assert "**Цитаты**" in answer
+    assert evidence in " ".join(answer.split())
+
+
 def mock_models(client, routing, grounded=None, approved=None):
     calls = []
 
@@ -111,13 +148,14 @@ def mock_models(client, routing, grounded=None, approved=None):
         if purpose == "help_route":
             result = routing(payload) if callable(routing) else routing
         elif purpose == "help_answer":
-            result = reply() if grounded is None else grounded
+            draft = grounded(payload) if callable(grounded) else grounded
+            result = cite_draft(reply() if draft is None else draft, payload["questions"])
         elif purpose == "help_verify":
-            decisions = approved if approved is not None else [True] * len(payload["claims"])
+            decisions = approved if approved is not None else ["evidence"] * len(payload["claims"])
             result = {
                 "decisions": {
-                    claim["id"]: {"reason": "Проверка.", "supported": supported}
-                    for claim, supported in zip(payload["claims"], decisions)
+                    claim["id"]: {"reason": "Проверка.", "support": support}
+                    for claim, support in zip(payload["claims"], decisions)
                 }
             }
         elif purpose == "training_program":
@@ -220,7 +258,7 @@ def test_tui_answers_during_onboarding_and_restores_help_history():
                 assert service.onboarding.state() == before
                 rendered = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
                 assert "Введите" in rendered and "чтобы открыть профиль" in rendered
-                assert "README.md" not in rendered and "Источник:" not in rendered
+                assert "README.md" in rendered and "Источники" in rendered and "Цитаты" in rendered
 
             async with FitAgentApp(service).run_test(size=(110, 30)) as pilot:
                 await pilot.pause()
@@ -228,6 +266,7 @@ def test_tui_answers_during_onboarding_and_restores_help_history():
                     line.text for line in pilot.app.query_one("#chat", RichLog).lines
                 )
                 assert PROFILE_QUESTION in rendered and "чтобы открыть профиль" in rendered
+                assert "README.md" in rendered and "Цитаты" in rendered
             assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
         assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_verify"]
         assert calls[0][1] == {"message": PROFILE_QUESTION}
@@ -251,13 +290,15 @@ def test_help_about_leaving_training_does_not_close_the_draft():
         draft = service.training_chat.draft_id
         assert draft is not None
         with mock_retrieval(vector=(0.0, 1.0)):
-            assert service.chat_with_source(question) == (answer, None)
+            result, source_id = service.chat_with_source(question)
+        assert source_id is None
+        assert_cited_answer(result, answer, "fitagent/Guide.md", TRAINING_EVIDENCE)
         assert service.training_chat.draft_id == draft
         assert store.chat_messages()[-1]["status"] == "help"
-        assert store.chat_messages()[-1]["content"] == answer
+        assert store.chat_messages()[-1]["content"] == result
         assert [purpose for purpose, _ in calls].count("training_program") == 1
         assert "training_route" not in {purpose for purpose, _ in calls}
-        assert calls[2][1]["questions"][0]["passages"][0] == TRAINING_EVIDENCE
+        assert calls[2][1]["questions"][0]["passages"][0]["text"] == TRAINING_EVIDENCE
         service.chat("/training выход")
         assert service.training_chat.draft_id is None
 
@@ -432,6 +473,8 @@ def test_no_answer_and_embedding_failure_have_distinct_messages():
             reply(None, ""),
             reply("Выжмите кнопку X.", "Цитата выдумана"),
             reply("Open the profile with /profile."),
+            {"answers": [[{**reply()["answers"][0][0], "source": "not-a-source.md"}]]},
+            {"answers": [[{**reply()["answers"][0][0], "chunk_id": "not-a-chunk"}]]},
         ):
             calls = mock_models(client, route(), unsupported)
             with mock_retrieval() as requests:
@@ -446,6 +489,75 @@ def test_no_answer_and_embedding_failure_have_distinct_messages():
         with mock_retrieval() as requests:
             assert service.chat(PROFILE_QUESTION) == UNAVAILABLE
         assert not requests
+
+
+def test_quote_is_verbatim_in_the_indicated_chunk():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        rows, _ = load_markdown_index(guide.path, GO_EMBEDDINGS_URL, DEFAULT_EMBEDDING_MODEL, None)
+        by_id = {row["id"]: row for row in rows}
+        mock_models(client, route())
+        with mock_retrieval():
+            result = service.chat(PROFILE_QUESTION)
+        assert_cited_answer(result)
+        source, chunk_id = re.search(r"1\. `([^`]+)` .*чанк `([a-f0-9]{64})`", result).groups()
+        (quote,) = re.findall(r"\[1\]\n\n```\n(.*?)\n```", result, re.DOTALL)
+        assert "\n" in quote
+        assert source == by_id[chunk_id]["source"]
+        assert quote in by_id[chunk_id]["text"]
+        wrong_chunk = next(row for row in rows if TOKENS_EVIDENCE in row["text"])
+        calls = mock_models(
+            client,
+            route(),
+            {"answers": [[{**reply()["answers"][0][0], "chunk_id": wrong_chunk["id"]}]]},
+        )
+        with mock_retrieval():
+            assert service.chat(PROFILE_QUESTION) == NO_ANSWER
+        assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_answer"]
+
+
+def test_quote_line_range_recovers_literal_text_before_semantic_verification():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        enable_help(directory, service)
+        draft = reply(evidence=f"«{PROFILE_EVIDENCE}»")
+        draft["answers"][0][0].update(evidence_first_line=1, evidence_last_line=2)
+        calls = mock_models(client, route(), draft)
+        with mock_retrieval():
+            result = service.chat(PROFILE_QUESTION)
+        assert_cited_answer(result)
+        exact = PROFILE_EVIDENCE.replace(" используйте ", "\nиспользуйте ")
+        assert f"```\n{exact}\n```" in result
+        assert calls[-1][1]["claims"][0]["evidence"] == exact
+
+        calls = mock_models(client, route(), draft, ["none"])
+        with mock_retrieval():
+            assert service.chat(PROFILE_QUESTION) == NO_ANSWER
+        assert calls[-1][0] == "help_verify"
+
+        draft = reply(evidence="используйте `/profile`.")
+        mock_models(client, route(), draft, ["passage"])
+        with mock_retrieval():
+            result = service.chat(PROFILE_QUESTION)
+        assert f"```\n{exact}\n```" in result
+
+
+def test_missing_answer_gets_one_focused_pass_over_ranked_chunks():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        enable_help(directory, service)
+
+        def draft(payload):
+            (group,) = payload["questions"]
+            return reply() if len(group["passages"]) == 2 else reply(None)
+
+        calls = mock_models(client, route(), draft)
+        with mock_retrieval():
+            assert_cited_answer(service.chat(PROFILE_QUESTION))
+        first, focused = [data for purpose, data in calls if purpose == "help_answer"]
+        assert len(first["questions"][0]["passages"]) == 3
+        assert focused["questions"][0]["passages"] == first["questions"][0]["passages"][:2]
 
 
 def test_compound_help_retrieves_each_question_and_drops_an_unbacked_claim():
@@ -464,12 +576,19 @@ def test_compound_help_retrieves_each_question_and_drops_an_unbacked_claim():
                 [{"text": TRAINING_EVIDENCE, "evidence": TRAINING_EVIDENCE}],
             ]
         }
-        calls = mock_models(client, routing, draft, [True, False, True])
+        calls = mock_models(client, routing, draft, ["evidence", "none", "evidence"])
         service.start_chat()
         state = service.onboarding.state()
         with mock_retrieval() as requests:
             answer = service.chat("Где открыть профиль и что делает `/training выход`?")
-        assert answer == f"{GUIDANCE}\n\n{TRAINING_EVIDENCE}"
+        assert_cited_answer(answer)
+        assert_cited_answer(
+            answer[answer.index(f"\n\n{TRAINING_EVIDENCE}\n") + 2 :],
+            TRAINING_EVIDENCE,
+            "fitagent/Guide.md",
+            TRAINING_EVIDENCE,
+        )
+        assert "Пароль меняется" not in answer
         assert [request["input"] for request in requests] == [questions]
         assert [group["question"] for group in calls[1][1]["questions"]] == questions
         assert len(calls[2][1]["claims"]) == 3 and service.onboarding.state() == state
@@ -486,9 +605,14 @@ def test_command_purpose_routes_typo_to_documentation_without_retrieval_api():
         )
         decisions = []
         with mock_retrieval(decisions=decisions) as requests:
-            assert service.chat(question) == answer
+            result = service.chat(question)
+        assert_cited_answer(result, answer, evidence=TOKENS_EVIDENCE)
         assert not requests and not decisions
-        assert calls[1][1]["questions"] == [{"question": question, "passages": [TOKENS_EVIDENCE]}]
+        (group,) = calls[1][1]["questions"]
+        assert group["question"] == question
+        (passage,) = group["passages"]
+        assert passage["text"] == TOKENS_EVIDENCE and passage["source"] == "README.md"
+        assert passage["chunk_id"] in result
         assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_verify"]
 
 
@@ -555,7 +679,7 @@ def test_search_rewrite_cannot_reintroduce_words_from_the_ordinary_part():
             )
             questions, ordinary = guide.route(message)
             with mock_retrieval() as requests:
-                assert guide.answer(questions) == GUIDANCE
+                assert_cited_answer(guide.answer(questions))
             assert ordinary == action
             assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
 
@@ -577,9 +701,8 @@ def test_command_passage_requires_one_direct_description_and_an_unambiguous_name
     entry = "`/training [условия]` — составить программу, `/training выход` — закрыть согласование."
     rows = [{"text": f"- {entry}"}, {"text": "Чтобы отменить запрос, введите `/training выход`."}]
     descriptions = command_descriptions(rows)
-    assert command_passage(descriptions, "/training") == entry
-    assert command_passage(descriptions, "/training выход") == entry
-    assert command_passage(descriptions, "/training выхо") == entry
+    for command in ("/training", "/training выход", "/training выхо"):
+        assert command_passage(descriptions, command) == {**rows[0], "excerpt": entry}
     assert command_passage(descriptions, "/trainin gвыход") is None
     assert command_passage(descriptions, "/train") is None
     assert not command_descriptions(rows[1:])
@@ -588,7 +711,7 @@ def test_command_passage_requires_one_direct_description_and_an_unambiguous_name
     assert not command_descriptions([{"text": f"```\n{entry}\n```"}])
     similar = [{"text": "`/logs` — описание."}, {"text": "`/logx` — другое описание."}]
     descriptions = command_descriptions(similar)
-    assert command_passage(descriptions, "/logs") == similar[0]["text"]
+    assert command_passage(descriptions, "/logs")["excerpt"] == similar[0]["text"]
     assert command_passage(descriptions, "/logz") is None
 
 
@@ -596,19 +719,21 @@ def test_rerank_orders_passages_and_accepts_the_threshold():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
         enable_help(directory, service)
-        calls = mock_models(client, route(command="/profile"))
+        question = "Какая команда показывает график расхода токенов?"
+        answer = "График расхода токенов открывает команда `/tokens`."
+        calls = mock_models(client, route(question), reply(answer, TOKENS_EVIDENCE))
         decisions = []
         token_passage = f"- {TOKENS_EVIDENCE}"
         with mock_retrieval(
             decisions=decisions,
             score=lambda passage: RERANK_THRESHOLD if passage == token_passage else 0.1,
         ) as requests:
-            assert service.chat(PROFILE_QUESTION) == GUIDANCE
-        assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
-        assert [item["state"] for item in decisions] == [PUBLIC_QUERY]
+            assert_cited_answer(service.chat(question), answer, evidence=TOKENS_EVIDENCE)
+        assert [request["input"] for request in requests] == [[question]]
+        assert [item["state"] for item in decisions] == [question]
         passages = calls[1][1]["questions"][0]["passages"]
-        assert passages[0] == token_passage
-        assert any(PROFILE_EVIDENCE in " ".join(passage.split()) for passage in passages[1:])
+        assert passages[0]["text"] == token_passage
+        assert any(PROFILE_EVIDENCE in " ".join(p["text"].split()) for p in passages[1:])
 
 
 def test_low_rerank_score_skips_generation_but_keeps_answerable_subquestion():
@@ -630,10 +755,12 @@ def test_low_rerank_score_skips_generation_but_keeps_answerable_subquestion():
             result = service.chat(f"{unknown} {known}")
         assert [request["input"] for request in requests] == [[unknown]]
         assert [item["state"] for item in decisions] == [unknown]
-        assert calls[1][1]["questions"] == [{"question": known, "passages": [TOKENS_EVIDENCE]}]
-        assert (
-            result
-            == f"В документации не нашёл ответа на вопрос «{unknown}».\n\nОткрывает график токенов."
+        (group,) = calls[1][1]["questions"]
+        assert group["question"] == known and group["passages"][0]["text"] == TOKENS_EVIDENCE
+        refusal = f"Не знаю: в документации нет ответа на вопрос «{unknown}». {CLARIFY}\n\n"
+        assert result.startswith(refusal)
+        assert_cited_answer(
+            result[len(refusal) :], "Открывает график токенов.", evidence=TOKENS_EVIDENCE
         )
 
 
@@ -672,14 +799,17 @@ def test_compound_help_keeps_other_results_when_reranking_fails():
         calls = mock_models(client, routing)
         decisions = []
         with mock_retrieval(decisions=decisions, response=fail_first):
-            assert service.chat(message) == f"{unavailable}\n\n{GUIDANCE}"
+            result = service.chat(message)
+        assert result.startswith(unavailable)
+        assert_cited_answer(result[len(unavailable) + 2 :])
         assert [item["state"] for item in decisions] == [failed, PUBLIC_QUERY]
         assert [group["question"] for group in calls[1][1]["questions"]] == [PUBLIC_QUERY]
 
         calls = mock_models(client, routing)
         with mock_retrieval(response=fail_first, score=lambda _: 0.1):
             assert service.chat(message) == (
-                f"{unavailable}\n\nВ документации не нашёл ответа на вопрос «{PUBLIC_QUERY}»."
+                f"{unavailable}\n\nНе знаю: в документации нет ответа на вопрос «{PUBLIC_QUERY}». "
+                f"{CLARIFY}"
             )
         assert [purpose for purpose, _ in calls] == ["help_route"]
 
@@ -704,8 +834,9 @@ def test_compound_help_keeps_verified_answer_if_fallback_generation_fails():
         with mock_retrieval(decisions=decisions):
             result = service.chat(f"{PUBLIC_QUERY} {failed}")
         assert [item["state"] for item in decisions] == [PUBLIC_QUERY, failed]
-        assert result == (
-            f"{GUIDANCE}\n\nСправка по вопросу «{failed}» сейчас недоступна. Повторите его позже."
+        assert_cited_answer(result)
+        assert result.endswith(
+            f"Справка по вопросу «{failed}» сейчас недоступна. Повторите его позже."
         )
 
 
@@ -717,7 +848,7 @@ def test_help_search_includes_exact_command_even_outside_dense_top_three():
         {"text": text, "vector": (0.0, 1.0) if text == command else (1.0, 0.0)} for text in texts
     ]
     (result,) = help_passages(rows, ["Что удаляет /clear?"], [(1.0, 0.0)])
-    assert command in result and metadata not in result
+    assert rows[-1] in result and rows[0] not in result
     assert embedding_query("Как выйти из FitAgent?") == "Как выйти из приложение?"
     assert embedding_query("Что показывает `fitagent logs`?") == "Что показывает `fitagent logs`?"
 
@@ -732,7 +863,7 @@ def test_help_bm25_ranks_by_term_frequency_and_normalizes_length():
         {"text": text, "vector": (0.0, 1.0)} for text in (once, longer, shorter, repeated)
     ]
     (result,) = help_passages(rows, ["Архив"], [(1.0, 0.0)])
-    assert result == [*dense, repeated, shorter, once]
+    assert [row["text"] for row in result] == [*dense, repeated, shorter, once]
 
 
 def test_help_bm25_gives_more_weight_to_rare_words_and_slash_commands():
@@ -746,13 +877,14 @@ def test_help_bm25_gives_more_weight_to_rare_words_and_slash_commands():
     words, commands = help_passages(
         rows, ["Режим архив", "График /tokens"], [(1.0, 0.0), (1.0, 0.0)]
     )
-    assert words == [*dense, rare]
-    assert commands == [*dense, command, graph]
+    assert [row["text"] for row in words] == [*dense, rare]
+    assert [row["text"] for row in commands] == [*dense, command, graph]
 
 
 def test_help_bm25_works_without_lexical_terms():
     vector = (1.0, 0.0)
-    assert help_passages([{"text": "!!!", "vector": vector}], ["Архив"], [vector]) == [["!!!"]]
+    row = {"text": "!!!", "vector": vector}
+    assert help_passages([row], ["Архив"], [vector]) == [[row]]
     assert help_passages([], ["Архив"], [vector]) == [[]]
 
 
@@ -793,7 +925,7 @@ def test_corrupt_fixed_metadata_does_not_break_markdown_help():
             )
         mock_models(client, route())
         with mock_retrieval():
-            assert service.chat(PROFILE_QUESTION) == GUIDANCE
+            assert_cited_answer(service.chat(PROFILE_QUESTION))
 
 
 def test_invalid_mixed_route_cannot_invent_actions_or_write_to_a_cleared_session():
