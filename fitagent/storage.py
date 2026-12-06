@@ -22,6 +22,8 @@ from fitagent.tokens import collect_usage
 from fitagent.topic_storage import initialize_topics
 
 CHAT_SESSION_ERROR = "Данные очищены в другом окне. Откройте чат заново."
+HELP_SUMMARY_KEY = "help_history_summary_v1"
+HELP_MESSAGES = "role IN ('user','assistant') AND status NOT IN ('pending','failed')"
 
 
 def session_matches(db, session):
@@ -264,6 +266,56 @@ class Storage:
                 (day, current["message_id"] if current else None),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def help_history(self, session, *, limit, chars):
+        """Read recent messages and the older messages not yet in the help summary."""
+        with self.connect() as db:
+            db.execute("BEGIN")
+            if not session_matches(db, session):
+                raise ValueError(CHAT_SESSION_ERROR)
+            select = f"SELECT id,role,substr(content, 1, ?) AS content FROM messages WHERE {HELP_MESSAGES}"
+            recent = db.execute(
+                f"{select} ORDER BY id DESC LIMIT ?",
+                (chars, limit),
+            ).fetchall()
+            recent = [dict(row) for row in reversed(recent)]
+            if len(recent) < limit:
+                return recent, [], None, None
+            before = recent[0]["id"]
+            row = db.execute(
+                "SELECT value FROM chat_state WHERE key=?", (HELP_SUMMARY_KEY,)
+            ).fetchone()
+            cached = row[0] if row else None
+            summary = json.loads(cached) if cached else None
+            if summary:
+                count = db.execute(
+                    f"SELECT COUNT(*) FROM messages WHERE {HELP_MESSAGES} AND id<=?",
+                    (summary["through"],),
+                ).fetchone()[0]
+                # A request that was pending in the old prefix may have finished in another window.
+                if summary["through"] >= before or summary["count"] != count:
+                    summary = None
+            older = db.execute(
+                f"{select} AND id>? AND id<? ORDER BY id",
+                (chars, summary["through"] if summary else 0, before),
+            ).fetchall()
+        return recent, [dict(row) for row in older], summary, cached
+
+    def save_help_summary(self, session, summary, *, expected):
+        encoded = json.dumps(summary, ensure_ascii=False)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not session_matches(db, session):
+                raise ValueError(CHAT_SESSION_ERROR)
+            row = db.execute(
+                "SELECT value FROM chat_state WHERE key=?", (HELP_SUMMARY_KEY,)
+            ).fetchone()
+            if (row[0] if row else None) != expected:
+                return expected
+            db.execute(
+                "INSERT OR REPLACE INTO chat_state VALUES (?,?)", (HELP_SUMMARY_KEY, encoded)
+            )
+        return encoded
 
     def saved_baskets(self, after_id=0, *, latest=False, include_daily=False, now=None):
         """Read completed baskets and, for chat synchronization, daily plans."""

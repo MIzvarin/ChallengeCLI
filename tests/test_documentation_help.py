@@ -28,6 +28,7 @@ from fitagent.documentation_help import (
 from fitagent.memory_schema import MEMORY_ERROR
 from fitagent.rag_chunks import corpus_digest, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL
+from fitagent.rag_history import HISTORY_BYTES, HISTORY_MESSAGE_CHARS, HISTORY_MESSAGES
 from fitagent.rag_rerank import GO_DECISIONS_URL, RERANK_MODEL, RERANK_THRESHOLD
 from fitagent.rag_search import (
     command_descriptions,
@@ -89,8 +90,9 @@ def enable_help(directory, service):
     return help_service
 
 
-def route(query=PUBLIC_QUERY, parts=(), *, command=None, search_query=None):
+def route(query=PUBLIC_QUERY, parts=(), *, command=None, search_query=None, clarify=False):
     return {
+        "clarify": clarify,
         "questions": [{"text": query, "describe_command": command, "search_query": search_query}]
         if query
         else [],
@@ -138,7 +140,7 @@ def assert_cited_answer(answer, text=GUIDANCE, source="README.md", evidence=PROF
     assert evidence in " ".join(answer.split())
 
 
-def mock_models(client, routing, grounded=None, approved=None):
+def mock_models(client, routing, grounded=None, approved=None, *, summarize=None):
     calls = []
 
     def generate(messages, schema, purpose="memory_extraction"):
@@ -147,6 +149,9 @@ def mock_models(client, routing, grounded=None, approved=None):
         calls.append((purpose, payload))
         if purpose == "help_route":
             result = routing(payload) if callable(routing) else routing
+        elif purpose == "help_history_summary":
+            assert summarize is not None
+            result = summarize(payload)
         elif purpose == "help_answer":
             draft = grounded(payload) if callable(grounded) else grounded
             result = cite_draft(reply() if draft is None else draft, payload["questions"])
@@ -252,6 +257,10 @@ def test_tui_answers_during_onboarding_and_restores_help_history():
             async with app.run_test(size=(110, 30)) as pilot:
                 await pilot.pause()
                 before = service.onboarding.state()
+                history = [
+                    {"role": row["role"], "content": row["content"]}
+                    for row in store.chat_messages()
+                ]
                 app.query_one("#question", Input).value = PROFILE_QUESTION
                 await pilot.press("enter")
                 await app.workers.wait_for_complete()
@@ -269,13 +278,307 @@ def test_tui_answers_during_onboarding_and_restores_help_history():
                 assert "README.md" in rendered and "Цитаты" in rendered
             assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
         assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_verify"]
-        assert calls[0][1] == {"message": PROFILE_QUESTION}
+        assert calls[0][1] == {"message": PROFILE_QUESTION, "history": history}
         assert service.store.token_usage()["input_tokens"] == 13
         assert service.store.token_usage()["output_tokens"] == 2
         assert "PRIVATE" not in service.store.logs()
 
     with TemporaryDirectory() as directory:
         asyncio.run(flow(directory))
+
+
+def test_help_follow_up_uses_ordinary_dialogue_only_to_resolve_the_topic():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        enable_help(directory, service)
+        user = "Подготовь отчёт для Ирины."
+        assistant = "График можно открыть командой `/tokens`."
+        store.save_exchange(store.session_id(), user, assistant, service.clock(), "complete")
+        follow_up = "Как это работает?"
+        resolved = "Что показывает график `/tokens`?"
+        calls = mock_models(
+            client,
+            route(resolved, search_query="График /tokens для Ирины"),
+            reply("Команда `/tokens` открывает график расхода токенов.", TOKENS_EVIDENCE),
+        )
+        decisions = []
+        with mock_retrieval(decisions=decisions) as requests:
+            answer = service.chat(follow_up)
+        assert_cited_answer(
+            answer, "Команда `/tokens` открывает график расхода токенов.", evidence=TOKENS_EVIDENCE
+        )
+        assert calls[0] == (
+            "help_route",
+            {
+                "message": follow_up,
+                "history": [
+                    {"role": "user", "content": user},
+                    {"role": "assistant", "content": assistant},
+                ],
+            },
+        )
+        assert [request["input"] for request in requests] == [[resolved]]
+        assert [item["state"] for item in decisions] == [resolved]
+        assert calls[1][1]["questions"][0]["question"] == resolved
+        assert calls[2][1]["claims"][0]["question"] == resolved
+        assert "Ирины" not in str(calls[1:])
+        assert assistant not in str(calls[1:])
+        assert store.chat_messages()[-2]["content"] == follow_up
+
+
+def test_ambiguous_help_follow_up_asks_for_clarification_without_search():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        enable_help(directory, service)
+        store.save_exchange(
+            store.session_id(),
+            "Расскажи о /tokens и /logs.",
+            "У FitAgent есть окна графика и журнала.",
+            service.clock(),
+            "help",
+        )
+        calls = mock_models(client, route("", clarify=True))
+        with mock_retrieval() as requests:
+            assert service.chat("Как это работает?") == CLARIFY
+        assert [purpose for purpose, _ in calls] == ["help_route"]
+        assert requests == []
+        assert store.chat_messages()[-1]["status"] == "help"
+
+
+def test_ambiguous_help_follow_up_keeps_the_ordinary_part_of_a_mixed_turn():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        enable_help(directory, service)
+        service.start_chat()
+        store.save_exchange(
+            store.session_id(),
+            "Расскажи о /tokens и /logs.",
+            "У FitAgent есть окна графика и журнала.",
+            service.clock(),
+            "help",
+        )
+        ordinary, help_part = "1996-01-01. ", "И как это работает?"
+        calls = mock_models(
+            client,
+            route(
+                "",
+                (
+                    {"kind": "ordinary", "text": ordinary},
+                    {"kind": "help", "text": help_part},
+                ),
+                clarify=True,
+            ),
+        )
+        message = ordinary + help_part
+        with mock_retrieval() as requests:
+            answer = service.chat(message)
+        assert CLARIFY in answer
+        assert service.onboarding.state()["answers"]["birth_date"] == "1996-01-01"
+        assert store.chat_messages()[-2]["content"] == message
+        assert [purpose for purpose, _ in calls] == ["help_route"]
+        assert requests == []
+
+
+def test_follow_up_after_new_ordinary_topic_stays_in_ordinary_chat():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        service.save(profile())
+        seed_accepted_goal(service)
+        enable_help(directory, service)
+        session, now = store.session_id(), service.clock()
+        store.save_exchange(session, PROFILE_QUESTION, GUIDANCE, now, "help")
+        store.save_exchange(
+            session, "Какие упражнения делать дома?", "Можно начать с приседаний.", now, "complete"
+        )
+        calls = mock_models(client, route(""))
+        with mock_retrieval() as requests:
+            assert service.chat("Как это делать?") == "Ответ"
+        assert calls[0][1]["history"][-1]["content"] == "Можно начать с приседаний."
+        assert requests == []
+        assert all(purpose not in {"help_answer", "help_verify"} for purpose, _ in calls)
+
+
+def test_help_routing_history_is_bounded_and_belongs_to_the_current_session():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        session, now = store.session_id(), service.clock()
+        for index in range(HISTORY_MESSAGES - 1):
+            store.message("user", f"Реплика {index}", now)
+        store.message("assistant", "а" * (HISTORY_MESSAGE_CHARS + 1), now, "help")
+        store.message("user", "Незавершённый запрос", now, "pending")
+        store.message("user", "Неуспешный запрос", now, "failed")
+        calls = mock_models(client, route(""))
+        follow_up = "Как это работает?"
+        assert guide.prepare_turn(follow_up, session, service.clock) == (follow_up, "")
+        history = calls[0][1]["history"]
+        assert [row["content"] for row in history[:-1]] == [
+            f"Реплика {index}" for index in range(HISTORY_MESSAGES - 1)
+        ]
+        assert history[-1] == {"role": "assistant", "content": "а" * HISTORY_MESSAGE_CHARS}
+
+        service.clear()
+        assert error(lambda: guide.prepare_turn(follow_up, session, service.clock)) == (
+            CHAT_SESSION_ERROR
+        )
+        assert len(calls) == 1
+        assert guide.prepare_turn(follow_up, store.session_id(), service.clock) == (follow_up, "")
+        assert calls[-1][1]["history"] == []
+
+
+def test_help_resolves_a_reference_from_the_summary_beyond_the_recent_window():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        enable_help(directory, service)
+        session, now = store.session_id(), service.clock()
+        old_question, old_answer = "Где посмотреть расход?", "График доступен через `/tokens`."
+        assert store.save_exchange(session, old_question, old_answer, now, "help")
+        for index in range(HISTORY_MESSAGES):
+            store.message("user", f"Реплика {index}", now)
+
+        summary = "Ранее обсуждали график расхода токенов `/tokens`."
+        resolved = "Что делает команда `/tokens`?"
+        calls = mock_models(
+            client,
+            route(resolved, command="/tokens"),
+            reply("Команда `/tokens` открывает окно графика.", TOKENS_EVIDENCE),
+            summarize=lambda _: {"summary": summary},
+        )
+        follow_up = "Вернёмся к тому графику: как он работает?"
+        with mock_retrieval() as requests:
+            answer = service.chat(follow_up)
+        assert_cited_answer(
+            answer, "Команда `/tokens` открывает окно графика.", evidence=TOKENS_EVIDENCE
+        )
+        assert [purpose for purpose, _ in calls] == [
+            "help_history_summary",
+            "help_route",
+            "help_answer",
+            "help_verify",
+        ]
+        assert calls[0][1] == {
+            "previous_summary": "",
+            "messages": [
+                {"role": "user", "content": old_question},
+                {"role": "assistant", "content": old_answer},
+            ],
+        }
+        assert calls[1][1]["history_summary"] == summary
+        assert calls[1][1]["history"] == [
+            {"role": "user", "content": f"Реплика {index}"} for index in range(HISTORY_MESSAGES)
+        ]
+        assert calls[2][1]["questions"][0]["question"] == resolved
+        assert summary not in str(calls[2:])
+        assert old_answer not in str(calls[1:])
+        assert requests == []
+
+
+def test_help_summary_is_reused_and_updates_only_when_another_message_ages_out():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        session, now = store.session_id(), service.clock()
+        store.message("user", "Первый вопрос", now)
+        pending = store.message("user", "Запрос из другого окна", now, "pending")
+        store.message("assistant", "Ранний ответ", now, "help")
+        for index in range(HISTORY_MESSAGES):
+            store.message("user", f"Реплика {index}", now)
+
+        calls = mock_models(
+            client, route(""), summarize=lambda data: {"summary": data["messages"][-1]["content"]}
+        )
+        guide.prepare_turn("Следующий вопрос", session, service.clock)
+        assert [purpose for purpose, _ in calls] == ["help_history_summary", "help_route"]
+        assert calls[-1][1]["history_summary"] == "Ранний ответ"
+        calls.clear()
+        reopened = DocumentationHelp(Storage(directory), client, service.audit, root=guide.root)
+        reopened.prepare_turn("Повторный вопрос", session, service.clock)
+        assert [purpose for purpose, _ in calls] == ["help_route"]
+        assert calls[-1][1]["history_summary"] == "Ранний ответ"
+
+        calls.clear()
+        store.message("assistant", "Самый новый ответ", now)
+        reopened.prepare_turn("Следующий вопрос", session, service.clock)
+        assert calls[0] == (
+            "help_history_summary",
+            {
+                "previous_summary": "Ранний ответ",
+                "messages": [{"role": "user", "content": "Реплика 0"}],
+            },
+        )
+        assert calls[-1][1]["history_summary"] == "Реплика 0"
+
+        calls.clear()
+        store.set_status(pending, "complete", session=session)
+        reopened.prepare_turn("Запрос завершился", session, service.clock)
+        assert calls[0][1]["previous_summary"] == ""
+        assert [row["content"] for row in calls[0][1]["messages"]] == [
+            "Первый вопрос",
+            "Запрос из другого окна",
+            "Ранний ответ",
+            "Реплика 0",
+        ]
+
+
+def test_help_summary_failure_preserves_routing_with_the_recent_history():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        session, now = store.session_id(), service.clock()
+        store.message("user", "Старый вопрос", now)
+        recent = ("😊\n" * HISTORY_MESSAGE_CHARS)[:HISTORY_MESSAGE_CHARS]
+        for _ in range(HISTORY_MESSAGES):
+            store.message("assistant", recent, now)
+
+        # A summary that violates its schema must never enter the router or the cache.
+        calls = mock_models(client, route(""), summarize=lambda _: {"summary": 42})
+        assert guide.prepare_turn("Как это работает?", session, service.clock) == (
+            "Как это работает?",
+            "",
+        )
+        assert [purpose for purpose, _ in calls] == ["help_history_summary", "help_route"]
+        context = dict(calls[-1][1])
+        context.pop("message")
+        assert "history_summary" not in context
+        assert len(context["history"]) == HISTORY_MESSAGES
+        assert all(recent.startswith(row["content"]) for row in context["history"])
+        assert len(json.dumps(context, ensure_ascii=False).encode("utf-8")) <= HISTORY_BYTES
+
+        calls = mock_models(client, route(""), summarize=lambda _: {"summary": "Ранний вопрос"})
+        guide.prepare_turn("Как это работает?", session, service.clock)
+        assert [purpose for purpose, _ in calls] == ["help_history_summary", "help_route"]
+        context = dict(calls[-1][1])
+        context.pop("message")
+        assert context["history_summary"] == "Ранний вопрос"
+        assert len(context["history"]) == HISTORY_MESSAGES
+        assert len(json.dumps(context, ensure_ascii=False).encode("utf-8")) <= HISTORY_BYTES
+
+
+def test_clear_during_help_summary_does_not_restore_it_or_send_the_old_context():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        session, now = store.session_id(), service.clock()
+        for index in range(HISTORY_MESSAGES + 1):
+            store.message("user", f"Реплика {index}", now)
+
+        def summarize(_):
+            Storage(directory).clear()
+            return {"summary": "Старая переписка."}
+
+        calls = mock_models(client, route(""), summarize=summarize)
+        assert error(lambda: guide.prepare_turn("Уточнение", session, service.clock)) == (
+            CHAT_SESSION_ERROR
+        )
+        assert [purpose for purpose, _ in calls] == ["help_history_summary"]
+        guide.prepare_turn("Уточнение", store.session_id(), service.clock)
+        assert calls[-1] == ("help_route", {"message": "Уточнение", "history": []})
+        for index in range(HISTORY_MESSAGES):
+            store.message("user", f"Новая реплика {index}", now)
+        _, older, saved, cached = store.help_history(
+            store.session_id(), limit=HISTORY_MESSAGES, chars=100
+        )
+        assert not older and saved is None and cached is None
 
 
 def test_help_about_leaving_training_does_not_close_the_draft():
@@ -309,7 +612,14 @@ def test_mixed_turn_keeps_full_history_but_passes_only_ordinary_part_for_weight(
         service.save(profile())
         seed_accepted_goal(service)
         enable_help(directory, service)
-        help_part, action = "Как открыть профиль и ", "запиши мой вес 75 кг"
+        assert store.save_exchange(
+            store.session_id(),
+            "Где посмотреть мой профиль?",
+            "Для этого есть отдельное окно.",
+            service.clock(),
+            "complete",
+        )
+        help_part, action = "А как его открыть? И ", "запиши мой вес 75 кг"
         question = help_part + action
         extract(
             client,
@@ -333,8 +643,8 @@ def test_mixed_turn_keeps_full_history_but_passes_only_ordinary_part_for_weight(
         assert GUIDANCE in answer and "Уточните условия плана." in answer
         assert service.current_profile()["weight"] == 75
         rows = store.chat_messages()
-        assert source_id == rows[0]["id"]
-        assert [(row["role"], row["content"]) for row in rows] == [
+        assert source_id == rows[-2]["id"]
+        assert [(row["role"], row["content"]) for row in rows[-2:]] == [
             ("user", question),
             ("assistant", answer),
         ]
@@ -348,7 +658,7 @@ def test_mixed_turn_keeps_full_history_but_passes_only_ordinary_part_for_weight(
         assert calls[4][1]["current_user_message"] == action
         with store.connect() as db:
             assert db.execute("SELECT message_id, quote FROM fact_sources").fetchall()[0][:] == (
-                rows[0]["id"],
+                source_id,
                 "вес 75 кг",
             )
 
@@ -677,10 +987,11 @@ def test_search_rewrite_cannot_reintroduce_words_from_the_ordinary_part():
             mock_models(
                 client, mixed(("help", help_part), ("ordinary", action), search_query=rewrite)
             )
-            questions, ordinary = guide.route(message)
+            questions, ordinary, clarify = guide.route(message, [])
             with mock_retrieval() as requests:
                 assert_cited_answer(guide.answer(questions))
             assert ordinary == action
+            assert not clarify
             assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
 
 
