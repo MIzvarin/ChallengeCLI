@@ -12,10 +12,11 @@ def chat_turn(service, text):
         raise ValueError("Введите ответ или вопрос.")
     session = service.store.session_id()
     text, help_prefix = original, ""
-    if service.documentation_help is not None:
-        text, help_prefix = service.documentation_help.prepare_turn(
-            original, session, service.clock
-        )
+    guide = service.documentation_help
+    if guide is not None and not (
+        guide.ollama and service.onboarding.accepts_standalone_answer(original)
+    ):
+        text, help_prefix = guide.prepare_turn(original, session, service.clock)
         if not text:
             return help_prefix, None
     return _dispatch(service, text, original, help_prefix, session)

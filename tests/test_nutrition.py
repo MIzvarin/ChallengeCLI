@@ -15,7 +15,7 @@ from test_goal_workflow import CONTINUE, prepared
 from fitagent.nutrition import NUTRITION_ERROR, NutritionShopping
 from fitagent.nutrition_schema import ROUTE_PROMPT, SELECTION_PROMPT
 from fitagent.service import FitnessService
-from fitagent.shopping import product_data, purchase
+from fitagent.shopping import plain, product_data, purchase
 
 LINK = "https://vkusvill.ru/mobile?basket&share=123"
 DIET = "Рекомендуемый рацион на одного человека на день: гречка, 100 г сухой крупы. КБЖУ ориентировочные."
@@ -102,6 +102,11 @@ def fails(callback, fragment=None):
         assert "PRIVATE" not in str(exc)
     else:
         raise AssertionError("Invalid nutrition operation accepted")
+
+
+def test_catalog_labels_decode_html_entities_without_rendering_markup():
+    assert plain("Хлопья овсяные, 400&nbsp;г") == "Хлопья овсяные, 400 г"
+    assert plain("&lt;b&gt;Рис&lt;/b&gt; &#91;новинка&#93;") == r"Рис \[новинка\]"
 
 
 def test_package_rounding_weight_volume_and_purchase_cost_are_deterministic():

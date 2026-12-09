@@ -16,6 +16,8 @@ from fitagent.rag_answer import format_grounded_answer, grounded_answers
 from fitagent.rag_chunks import corpus_digest, read_documentation
 from fitagent.rag_embeddings import embed_texts, embedding_settings
 from fitagent.rag_history import routing_history
+from fitagent.rag_local_answer import PASSAGE_LIMIT, local_grounded_answer
+from fitagent.rag_ollama import OLLAMA_EMBEDDINGS, ollama_index_path, routing_history_budget
 from fitagent.rag_rerank import rerank_passages
 from fitagent.rag_search import (
     command_descriptions,
@@ -123,6 +125,15 @@ questions=[], parts=[], clarify=true.
 questions=[], parts=[], clarify=false.
 «Как лучше тренироваться дома?» — questions=[], parts=[]. Верни только JSON по схеме."""
 
+LOCAL_ROUTE_PROMPT = (
+    ROUTE_PROMPT
+    + """
+Проверь parts перед ответом. Если всё сообщение можно обработать одним способом, верни [].
+Вопрос о том, в каком формате FitAgent ждёт дату рождения, целиком справочный.
+Сообщение только с датой рождения — ответ на анкету. В обоих случаях parts=[].
+Заполняй parts только когда сообщение действительно сочетает справку и обычный чат."""
+)
+
 
 def _explicit_command(text):
     return text.startswith("/") or text.casefold() in {
@@ -186,20 +197,72 @@ def _routed_questions(items, message_words, history_words, *, mixed):
     return questions
 
 
+def _route_result(text, history, history_summary, data, *, local):
+    parts = data["parts"]
+    clarify = data["clarify"]
+    if local and parts and "".join(part["text"] for part in parts) == text:
+        # Local routing can include redundant spans for a turn with only one intent.
+        whole_turn = "help" if data["questions"] or clarify else "ordinary"
+        if all(part["kind"] == whole_turn for part in parts):
+            parts = []
+    message_words = SEARCH_WORDS.findall(text.casefold())
+    history_words = set(SEARCH_WORDS.findall(history_summary.casefold()))
+    for row in history:
+        history_words.update(SEARCH_WORDS.findall(row["content"].casefold()))
+    questions = _routed_questions(
+        data["questions"], message_words, history_words, mixed=bool(parts)
+    )
+    has_help = bool(questions) or clarify
+    if "" in questions:
+        raise ValueError
+    if not parts:
+        return questions, "" if has_help else text, clarify
+    if (
+        not has_help
+        or any(SEARCH_WORDS.findall(q.casefold()) == message_words for q in questions)
+        or "".join(part["text"] for part in parts) != text
+    ):
+        raise ValueError
+    runs = [
+        (kind, "".join(part["text"] for part in group))
+        for kind, group in groupby(parts, key=lambda part: part["kind"])
+    ]
+    if {kind for kind, span in runs if span.strip()} != {"help", "ordinary"}:
+        raise ValueError
+    if any(
+        left[-1].isalnum() and right[0].isalnum() for (_, left), (_, right) in zip(runs, runs[1:])
+    ):
+        raise ValueError
+    ordinary = _ordinary_text(runs)
+    if not ordinary:
+        raise ValueError
+    return questions, ordinary, clarify
+
+
 class DocumentationHelp:
     """Keep guide questions and documentation separate from fitness context and actions."""
 
-    def __init__(self, store, client, audit, *, root=SOURCE_ROOT):
+    def __init__(self, store, client, audit, *, root=SOURCE_ROOT, ollama=None):
         self.store = store
-        self.path = store.directory / "rag.sqlite3"
+        self.path = (
+            ollama_index_path(store.directory) if ollama else store.directory / "rag.sqlite3"
+        )
         self.client = client
         self.audit = audit
         self.root = root
+        self.ollama = ollama
+        self.passage_limit = PASSAGE_LIMIT
 
     def prepare_turn(self, text, session, clock):
         if _explicit_command(text) or text.casefold() in PROFILE_SEX_OPTIONS:
             return text, ""
-        context = routing_history(self.store, self._structured, session)
+        budgets = {}
+        if self.ollama:
+            budgets = {
+                "history_bytes": routing_history_budget(LOCAL_ROUTE_PROMPT, text),
+                "summary_source_bytes": 6_000,
+            }
+        context = routing_history(self.store, self._structured, session, **budgets)
         if self.store.session_id() != session:
             raise ValueError(CHAT_SESSION_ERROR)
         questions, ordinary, clarify = self.route(text, **context)
@@ -247,42 +310,18 @@ class DocumentationHelp:
             payload = {"message": text, "history": history}
             if history_summary:
                 payload["history_summary"] = history_summary
+            if self.ollama:
+                return self.ollama.structured(
+                    LOCAL_ROUTE_PROMPT,
+                    payload,
+                    schema,
+                    "help_route",
+                    validate=lambda data: _route_result(
+                        text, history, history_summary, data, local=True
+                    ),
+                )
             data = self._structured(ROUTE_PROMPT, payload, schema, "help_route")
-            parts = data["parts"]
-            clarify = data["clarify"]
-            message_words = SEARCH_WORDS.findall(text.casefold())
-            history_words = set(SEARCH_WORDS.findall(history_summary.casefold()))
-            for row in history:
-                history_words.update(SEARCH_WORDS.findall(row["content"].casefold()))
-            questions = _routed_questions(
-                data["questions"], message_words, history_words, mixed=bool(parts)
-            )
-            has_help = bool(questions) or clarify
-            if "" in questions:
-                raise ValueError
-            if not parts:
-                return questions, "" if has_help else text, clarify
-            if (
-                not has_help
-                or any(SEARCH_WORDS.findall(q.casefold()) == message_words for q in questions)
-                or "".join(part["text"] for part in parts) != text
-            ):
-                raise ValueError
-            runs = [
-                (kind, "".join(part["text"] for part in group))
-                for kind, group in groupby(parts, key=lambda part: part["kind"])
-            ]
-            if {kind for kind, span in runs if span.strip()} != {"help", "ordinary"}:
-                raise ValueError
-            if any(
-                left[-1].isalnum() and right[0].isalnum()
-                for (_, left), (_, right) in zip(runs, runs[1:])
-            ):
-                raise ValueError
-            ordinary = _ordinary_text(runs)
-            if not ordinary:
-                raise ValueError
-            return questions, ordinary, clarify
+            return _route_result(text, history, history_summary, data, local=False)
         except (ValueError, TypeError):
             raise ValueError(ROUTE_ERROR) from None
 
@@ -290,7 +329,7 @@ class DocumentationHelp:
         try:
             if not self.path.is_file():
                 return UNAVAILABLE
-            settings = embedding_settings()
+            settings = OLLAMA_EMBEDDINGS if self.ollama else embedding_settings()
             endpoint, model, _ = settings
             # An editable install can verify its current source corpus from any working directory.
             checksum = (
@@ -317,25 +356,40 @@ class DocumentationHelp:
                 if question not in passages
             }
             passages.update(self._ranked_passages(rows, dimensions, settings, pending))
-            answers = grounded_answers(
-                self._structured, {question: passages[question] for question in questions}
-            )
+            passages = {question: passages[question] for question in questions}
+            answers = self._grounded(passages)
             unanswered_direct = {
                 question: questions[question]["search_query"]
                 for question in direct
                 if question not in answers
             }
             fallback = self._ranked_passages(rows, dimensions, settings, unanswered_direct)
-            passages.update(fallback)
             try:
-                answers.update(grounded_answers(self._structured, fallback))
+                answers.update(self._grounded(fallback))
             except (ValueError, TypeError):
-                passages.update(
+                fallback.update(
                     dict.fromkeys(question for question, group in fallback.items() if group)
                 )
+            passages.update(fallback)
             return self._format_answers(questions, passages, answers)
         except (ValueError, TypeError, OSError, sqlite3.Error):
             return UNAVAILABLE
+
+    def _grounded(self, passages):
+        if self.ollama is None:
+            return grounded_answers(self._structured, passages)
+        answers = {}
+        for question, group in passages.items():
+            try:
+                claims = local_grounded_answer(
+                    self.ollama.structured, question, group, self.audit, limit=self.passage_limit
+                )
+            except ValueError:
+                passages[question] = None
+                continue
+            if claims:
+                answers[question] = claims
+        return answers
 
     @staticmethod
     def _format_answers(questions, passages, answers):
@@ -363,7 +417,8 @@ class DocumentationHelp:
         if not queries_by_question:
             return {}
         search_queries = [embedding_query(query) for query in queries_by_question.values()]
-        with httpx.Client(timeout=httpx.Timeout(25, connect=5)) as http:
+        options = {"trust_env": False} if self.ollama else {}
+        with httpx.Client(timeout=httpx.Timeout(25, connect=5), **options) as http:
             try:
                 vectors = embed_texts(http, settings, search_queries, audit=self.audit)
             except ValueError:
@@ -371,18 +426,22 @@ class DocumentationHelp:
             if len(vectors[0]) != dimensions:
                 return dict.fromkeys(queries_by_question)
             candidates = help_passages(rows, search_queries, vectors)
-            key = os.environ.get("OPENCODE_API_KEY", "").strip()
+            key = "" if self.ollama else os.environ.get("OPENCODE_API_KEY", "").strip()
             passages = {}
             for question, group in zip(queries_by_question, candidates):
                 try:
-                    passages[question] = rerank_passages(
-                        http, key, question, group, audit=self.audit
+                    passages[question] = (
+                        self.ollama.rerank(http, question, group)
+                        if self.ollama
+                        else rerank_passages(http, key, question, group, audit=self.audit)
                     )
                 except ValueError:
                     passages[question] = None
             return passages
 
     def _structured(self, prompt, payload, schema, purpose):
+        if self.ollama:
+            return self.ollama.structured(prompt, payload, schema, purpose)
         raw = self.client.generate_structured(
             [
                 {"role": "system", "content": prompt},

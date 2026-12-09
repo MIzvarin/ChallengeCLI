@@ -2,6 +2,7 @@
 
 import re
 from decimal import ROUND_CEILING, Decimal
+from html import unescape
 
 from fitagent.vkusvill import MCP_ERROR, trusted_link
 
@@ -88,8 +89,8 @@ def purchase(product, amount, measure):
 
 def plain(value):
     # Render external names as text rather than executable Markdown/terminal escapes.
-    value = re.sub(r"<[^>]*>", "", value)
-    value = " ".join("".join(c for c in value if c.isprintable()).split())
+    value = re.sub(r"<[^>]*>", "", unescape(value))
+    value = " ".join("".join(c for c in value if c.isprintable() or c.isspace()).split())
     return re.sub(r"([\\`*_{}\[\]()<>!|#])", r"\\\1", value)
 
 

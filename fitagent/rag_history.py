@@ -26,12 +26,12 @@ def _dialogue(rows, chars=HISTORY_MESSAGE_CHARS):
     return [{"role": row["role"], "content": row["content"][:chars]} for row in rows]
 
 
-def _summary_batches(rows):
+def _summary_batches(rows, budget):
     batch = []
     size = 0
     for row in rows:
         width = token_bound(json.dumps(row, ensure_ascii=False)) + 2
-        if batch and size + width > SUMMARY_SOURCE_BYTES:
+        if batch and size + width > budget:
             yield batch
             batch, size = [], 0
         batch.append(row)
@@ -40,7 +40,7 @@ def _summary_batches(rows):
         yield batch
 
 
-def _history_context(recent, summary):
+def _history_context(recent, summary, budget):
     def snapshot(chars):
         context = {"history": _dialogue(recent, chars)}
         if summary:
@@ -48,8 +48,12 @@ def _history_context(recent, summary):
         return context
 
     def fits(context):
-        return token_bound(json.dumps(context, ensure_ascii=False)) <= HISTORY_BYTES
+        return token_bound(json.dumps(context, ensure_ascii=False)) <= budget
 
+    if summary and not fits(snapshot(0)):
+        summary = ""
+    while recent and not fits(snapshot(0)):
+        recent = recent[1:]
     context = snapshot(HISTORY_MESSAGE_CHARS)
     if fits(context):
         return context
@@ -64,13 +68,15 @@ def _history_context(recent, summary):
     return snapshot(low)
 
 
-def routing_history(store, ask, session):
+def routing_history(
+    store, ask, session, *, history_bytes=HISTORY_BYTES, summary_source_bytes=SUMMARY_SOURCE_BYTES
+):
     recent, older, saved, expected = store.help_history(
         session, limit=HISTORY_MESSAGES, chars=HISTORY_MESSAGE_CHARS
     )
     summary = saved["text"] if saved else ""
     count = saved["count"] if saved else 0
-    for batch in _summary_batches(older):
+    for batch in _summary_batches(older, summary_source_bytes):
         try:
             result = ask(
                 SUMMARY_PROMPT,
@@ -91,4 +97,4 @@ def routing_history(store, ask, session):
             {"text": summary, "through": batch[-1]["id"], "count": count},
             expected=expected,
         )
-    return _history_context(recent, summary)
+    return _history_context(recent, summary, history_bytes)

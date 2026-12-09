@@ -9,9 +9,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from fitagent.documentation_help import DocumentationHelp
+from fitagent.documentation_help import UNAVAILABLE, DocumentationHelp
 from fitagent.nutrition import NutritionShopping
 from fitagent.provider import DEFAULT_MODEL, ModelClient
+from fitagent.rag_ollama import OllamaHelp, use_ollama_help
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
 from fitagent.vkusvill import VkusvillClient
@@ -48,7 +49,9 @@ def build_service(store):
         nutrition=nutrition,
         chat_plan=chat_plan,
         training_request=training_request,
-        documentation_help=DocumentationHelp(store, client, audit),
+        documentation_help=DocumentationHelp(
+            store, client, audit, ollama=OllamaHelp(audit) if use_ollama_help() else None
+        ),
     )
 
 
@@ -57,16 +60,24 @@ def main(argv=None, *, from_chat=False):
     parser.add_argument(
         "command",
         nargs="?",
-        choices=["logs", "mcp", "training-mcp", "rag-index", "rag-compare"],
+        choices=["logs", "mcp", "training-mcp", "rag-index", "rag-compare", "rag-ask"],
         help=(
             "logs — журнал; mcp — планы дня и питания; training-mcp — тренировки; "
-            "rag-index — индекс документации; rag-compare — сравнение индексов"
+            "rag-index — индекс документации; rag-compare — сравнение индексов; "
+            "rag-ask — вопрос по документации"
         ),
     )
+    parser.add_argument("question", nargs="?", help="Текст вопроса для rag-ask")
     parser.add_argument(
         "--strategy", nargs="?", const="", help="Для rag-index: построить только fixed или markdown"
     )
     args = parser.parse_args(argv)
+    if args.command == "rag-ask":
+        question = (args.question or "").strip()
+        if not 1 <= len(question) <= 500:
+            parser.exit(2, "Для rag-ask укажите вопрос по документации длиной до 500 символов.\n")
+    elif args.question is not None:
+        parser.exit(2, "Текст вопроса принимается только командой rag-ask.\n")
     if args.strategy is not None and (
         args.command != "rag-index" or args.strategy not in ("fixed", "markdown")
     ):
@@ -103,6 +114,14 @@ def main(argv=None, *, from_chat=False):
             1,
             "Не удалось запустить FitAgent. Проверьте доступ к папке данных и настройки API в .env.\n",
         )
+    if args.command == "rag-ask":
+        result = service.documentation_help.answer(
+            {question: {"describe_command": None, "search_query": question}}
+        )
+        if result == UNAVAILABLE:
+            parser.exit(1, f"{result}\n")
+        print(result)
+        return
     if args.command == "mcp":
         from fitagent.plan_mcp import serve
 

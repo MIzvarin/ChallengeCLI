@@ -272,6 +272,19 @@ def test_ready_meal_search_rejects_raw_ingredient_and_accepts_dish():
         assert proposal["products"] == []
 
 
+def test_home_cooking_search_rejects_ready_dish_and_accepts_ingredient():
+    with tempfile.TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        payload = {"nutrition_request": dict(ROUTE, food_format="cook")}
+        catalog = attach(service, client, queries=["курица с гречкой"])
+        assert service.nutrition.prepare(payload, DIET, catalog_terms_only=True) is None
+        catalog.search.assert_not_called()
+        catalog = attach(service, client, queries=["гречка"])
+        proposal = service.nutrition.prepare(payload, DIET, catalog_terms_only=True)
+        catalog.search.assert_called_once_with("гречка", cheaper=False)
+        assert proposal["products"]
+
+
 def test_explicit_plan_extracts_allergy_in_new_topic_and_audits_only_ids():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
@@ -438,6 +451,8 @@ def test_replacements_stop_without_cart_when_alternatives_exhausted_or_over_budg
             cards = service.nutrition.search_products("рис", False)
 
             def decide(messages, schema, purpose):
+                categories = schema["properties"]["queries"]["items"]["enum"]
+                assert "курица" in categories and "курица с гречкой" not in categories
                 meals = []
                 if budget and schema["properties"]["meals"]["maxItems"]:
                     meals = [

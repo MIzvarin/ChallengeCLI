@@ -6,6 +6,7 @@ import re
 from fitagent.memory_schema import unique_object, validate_shape
 from fitagent.nutrition_schema import (
     CATALOG_QUERY_SCHEMA,
+    COOK_QUERY_SCHEMA,
     PLAN_FIELDS_PROMPT,
     PLAN_FIELDS_SCHEMA,
     QUERY_PROMPT,
@@ -172,13 +173,20 @@ class NutritionShopping:
             schema = CATALOG_QUERY_SCHEMA if catalog_terms_only else QUERY_SCHEMA
             prompt = QUERY_PROMPT
             if catalog_terms_only:
-                if payload["nutrition_request"]["food_format"] == "ready":
+                food_format = payload["nutrition_request"]["food_format"]
+                if food_format == "cook":
+                    schema = COOK_QUERY_SCHEMA
+                    prompt += " Для домашних блюд ищи по отдельности все нужные ингредиенты."
+                elif food_format == "ready":
                     schema = READY_QUERY_SCHEMA
+                if food_format != "cook":
+                    prompt += (
+                        " Для готового блюда ищи категорию блюда целиком: "
+                        "для курицы с гречкой — курица с гречкой. Подходящий товар проверим по карточке."
+                    )
                 prompt += (
                     " Для каждой обязательной позиции выбери разрешённую поисковую категорию. "
-                    "Для готового блюда ищи категорию блюда целиком: "
-                    "для курицы с гречкой — курица с гречкой. Не разбирай блюдо на ингредиенты. Подходящий готовый товар будет "
-                    "проверен по карточке. При отсутствии категории добавь отметку "
+                    "При отсутствии категории добавь отметку "
                     f"«{UNMAPPED_TERM}», сохрани остальные категории. Объедини повторы."
                 )
             queries = self.structured(

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from fitagent.domain import CURRENT_WEIGHT_RULE
 from fitagent.memory_schema import object_schema, string_schema
-from fitagent.nutrition_schema import PRODUCT_TERMS, READY_DISH_TERMS
+from fitagent.nutrition_schema import INGREDIENT_TERMS, PRODUCT_TERMS, READY_DISH_TERMS
 from fitagent.nutrition_targets import (
     catalog_totals,
     catalog_with_nutrition,
@@ -40,8 +40,9 @@ DAILY_RECOVERY_PROMPT = f"""Собери меню на весь день на о
 по ID из каталога. Используй только единицы из portion_measures для продукта и одинаковую
 единицу для него во всех приёмах. «шт» означает целую товарную упаковку, а не штуку внутри.
 Если передан meal_count, включи ровно столько приёмов пищи.
-В формате cook указывай массу ингредиентов до приготовления. В ready используй только
-готовое к употреблению или разогреву. Считай порции, включая источники энергии и белка,
+В формате cook указывай массу ингредиентов до приготовления и исключай готовые блюда и наборы
+на разогрев. В ready используй только готовое к употреблению или разогреву. Считай порции,
+включая источники энергии и белка,
 по nutrition_per_100 и всем числовым ориентирам. {CURRENT_WEIGHT_RULE}
 Магазин отдельно рассчитает закупку с округлением упаковок; не занижай порции ради бюджета.
 Не перечисляй товары вне catalog и не придумывай состав, КБЖУ или наличие.
@@ -69,8 +70,9 @@ PROMPT = f"""Заверши подбор по исходной задаче на
 с названиями приёмов пищи и нужным количеством каждого реального ID на этот приём (г или мл;
 шт только для целой товарной упаковки). Пересчитай ориентировочные КБЖУ по карточкам и порциям
 в nutrition_summary. Если в карточке есть nutrition_per_100, используй эти проверенные значения
-на 100 г или 100 мл для расчёта порций. Для cook указывай вес ингредиентов до приготовления
-в граммах или миллилитрах. Выбирай карточку с соответствующими единицами и фасовкой.
+на 100 г или 100 мл для расчёта порций. Для cook выбирай отдельные ингредиенты и указывай
+их вес до приготовления. Исключай готовые блюда и наборы на разогрев, даже если
+карточка найдена по названию нужного ингредиента. Учитывай единицы и фасовку.
 Учитывай стоимость целых упаковок. Для ready допустима только готовая еда.
 Не выдумывай ID, состав, наличие или КБЖУ. Не включай непроверенные блюда и неполные дни.
 Если не хватает подходящих карточек, верни queries из доступных категорий для замен,
@@ -219,11 +221,11 @@ def rebuild_daily_menu(nutrition, payload, diet, proposal, catalog, *, assess, a
 def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, assessment=None):
     fallback = diet, proposal, assessment
     request = payload["nutrition_request"]
-    terms = (
-        READY_DISH_TERMS
-        if request["food_format"] == "ready"
-        else (*PRODUCT_TERMS, *READY_DISH_TERMS)
-    )
+    terms = {
+        "cook": INGREDIENT_TERMS,
+        "ready": READY_DISH_TERMS,
+        "mixed": (*PRODUCT_TERMS, *READY_DISH_TERMS),
+    }[request["food_format"]]
     feedback = proposal["text"]
     goal_feedback = assessment["description"] if assessment else ""
     revisions = int(bool(assessment))

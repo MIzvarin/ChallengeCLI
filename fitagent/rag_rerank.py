@@ -21,8 +21,10 @@ EVIDENCE_CRITERIA = {
 }
 
 
-def rerank_scores(client, key, question, passages, *, audit):
-    if not key:
+def rerank_scores(
+    client, key, question, passages, *, audit, endpoint=GO_DECISIONS_URL, model=RERANK_MODEL
+):
+    if endpoint == GO_DECISIONS_URL and not key:
         raise ValueError("Для оценки фрагментов справки укажите OPENCODE_API_KEY в .env.")
     questions = {
         f"passage_{index}": {
@@ -32,13 +34,16 @@ def rerank_scores(client, key, question, passages, *, audit):
         }
         for index, passage in enumerate(passages)
     }
-    request = {"purpose": "help_rerank", "request_id": str(uuid4()), "model": RERANK_MODEL}
+    request = {"purpose": "help_rerank", "request_id": str(uuid4()), "model": model}
     audit("api_request", request)
     try:
         response = client.post(
-            GO_DECISIONS_URL,
-            headers={"Authorization": f"Bearer {key}", "User-Agent": "fitagent/0.1.0"},
-            json={"model": RERANK_MODEL, "state": question, "questions": questions},
+            endpoint,
+            headers={
+                "User-Agent": "fitagent/0.1.0",
+                **({"Authorization": f"Bearer {key}"} if key else {}),
+            },
+            json={"model": model, "state": question, "questions": questions},
         )
     except httpx.HTTPError as exc:
         audit("api_error", {**request, "type": type(exc).__name__})
@@ -69,7 +74,11 @@ def rerank_passages(client, key, question, passages, *, audit):
     if not passages:
         return []
     scores = rerank_scores(client, key, question, [row["text"] for row in passages], audit=audit)
-    if max(scores) < RERANK_THRESHOLD:
+    return ranked_passages(passages, scores, threshold=RERANK_THRESHOLD)
+
+
+def ranked_passages(passages, scores, *, threshold):
+    if not scores or max(scores) < threshold:
         return []
     ranked = sorted(zip(scores, passages), key=lambda item: item[0], reverse=True)
     return [passage for _, passage in ranked]

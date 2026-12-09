@@ -49,7 +49,10 @@ def embed_texts(client, settings, texts, *, audit=None):
         try:
             response = client.post(
                 endpoint,
-                headers={"Authorization": f"Bearer {key}", "User-Agent": "fitagent/0.1.0"},
+                headers={
+                    "User-Agent": "fitagent/0.1.0",
+                    **({"Authorization": f"Bearer {key}"} if key else {}),
+                },
                 json={"model": model, "input": batch, "encoding_format": "float"},
             )
         except httpx.HTTPError:

@@ -162,6 +162,21 @@ class ChatOnboarding:
             )
         return text
 
+    def accepts_standalone_answer(self, text):
+        state = self.state()
+        if state is None:
+            return False
+        field = self.next_field(state)
+        if field in FACT_FIELDS:
+            return text.casefold() == "нет"
+        if field in FORMATTED_FIELDS:
+            try:
+                self.validate_answer(field, text)
+            except ValueError:
+                return False
+            return True
+        return False
+
     def candidate(self, state):
         memory = self.service.memory.repository.load(self.service.clock())
         combined = {
