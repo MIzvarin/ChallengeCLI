@@ -16,6 +16,7 @@ from fitagent.documentation_help import (
     UNAVAILABLE,
     DocumentationHelp,
 )
+from fitagent.domain import GOAL_MAX_LENGTH
 from fitagent.memory_schema import object_schema, string_schema
 from fitagent.rag_history import _history_context
 from fitagent.rag_local_answer import local_grounded_answer
@@ -32,6 +33,7 @@ from fitagent.rag_ollama import (
     routing_history_budget,
 )
 from fitagent.storage import Storage
+from scripts import check_rag
 
 QUESTION = "Чем открыть профиль?"
 QUOTE = "Профиль открывает команда `/profile`."
@@ -184,6 +186,23 @@ def test_local_answer_respects_rejected_claims():
     assert [kind for kind, _ in events] == ["help_context"]
 
 
+def test_ollama_verifies_a_numeric_answer_with_a_citation():
+    backend = OllamaHelp(lambda *_: None)
+    question = "Сколько измерений веса показывает `/progress`?"
+    quote = "`/progress` показывает последние 30 измерений веса."
+    row = {"text": quote}
+    responses = [
+        json.dumps({"claims": [{"chunk": 1, "quote": quote, "text": "30"}]}),
+        '{"accepted": [true]}',
+    ]
+    with patch.object(backend, "_chat", side_effect=responses) as chat:
+        answer = local_grounded_answer(backend.structured, question, [row], backend.audit)
+
+    assert answer == [("30", row, quote)]
+    assert [call.args[3] for call in chat.call_args_list] == ["help_answer", "help_verify"]
+    assert chat.call_args.args[1]["claims"] == [{"text": "30", "quote": quote}]
+
+
 def test_structured_ollama_does_not_repeat_network_failures_or_leak_upstream_errors():
     events = []
     backend = OllamaHelp(lambda k, d: events.append((k, d)))
@@ -279,6 +298,47 @@ def test_formatted_onboarding_answers_bypass_local_routing():
             "weight": 74,
         }
         assert not service.onboarding.accepts_standalone_answer("Как выбрать пол?")
+
+
+def test_local_router_accepts_a_goal_at_the_form_limit():
+    with TemporaryDirectory() as isolated:
+        service = build_service(Storage(isolated))
+        service.start_chat()
+        for answer in ("1996-07-14", "180", "74", "мужской"):
+            service.chat(answer)
+        goal = ("Хочу устойчиво улучшить выносливость. " * 120)[:GOAL_MAX_LENGTH].rstrip()
+        goal += "я" * (GOAL_MAX_LENGTH - len(goal))
+        reply = json.dumps({"questions": [], "clarify": False, "parts": []})
+        with patch.object(service.documentation_help.ollama, "_chat", return_value=reply) as local:
+            error = unittest.TestCase().assertRaisesRegex(ValueError, "до 4000 символов")
+            with error:
+                service.chat(goal + "а")
+            local.assert_not_called()
+            assert "целевой вес" in service.chat(goal)
+            local.assert_called_once()
+        prompt, payload, _, purpose, context = local.call_args.args
+        assert purpose == "help_route" and context > ROUTING_CONTEXT
+        assert payload["message"] == goal and prompt_fits(prompt, payload, context)
+        assert service.onboarding.state()["answers"]["goal"] == goal
+
+
+def test_rag_benchmark_selects_the_local_index_even_when_go_is_configured():
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "local" / "rag.sqlite3"
+        settings = {"FITAGENT_MODEL_PROVIDER": "go", "FITAGENT_OLLAMA_RAG_INDEX_PATH": str(path)}
+        with (
+            patch.dict(os.environ, settings),
+            patch.object(check_rag, "load_dotenv"),
+            patch.object(
+                check_rag, "load_markdown_index", return_value=([{"id": "row"}], 1024)
+            ) as load,
+            patch.object(check_rag, "benchmark", return_value=0) as benchmark,
+        ):
+            assert check_rag.main(["--benchmark"]) == 0
+        assert load.call_args.args[:3] == (path, *OLLAMA_EMBEDDINGS[:2])
+        guide, chunks = benchmark.call_args.args
+        assert guide.path == path and isinstance(guide.ollama, OllamaHelp)
+        assert chunks == {"row": {"id": "row"}}
 
 
 def test_ollama_restores_missing_backticks_in_the_verbatim_quote():

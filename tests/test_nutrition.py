@@ -13,7 +13,7 @@ from test_fitagent import NOW, fixture, profile
 from test_goal_workflow import CONTINUE, prepared
 
 from fitagent.nutrition import NUTRITION_ERROR, NutritionShopping
-from fitagent.nutrition_schema import ROUTE_PROMPT, SELECTION_PROMPT
+from fitagent.nutrition_schema import INGREDIENT_TERMS, ROUTE_PROMPT, SELECTION_PROMPT
 from fitagent.service import FitnessService
 from fitagent.shopping import plain, product_data, purchase
 
@@ -332,7 +332,7 @@ def test_large_catalog_reaches_selection_and_creates_cart_from_chat():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
         service.save(profile())
-        queries = [f"крупа {letter}" for letter in "абвгдежзиклмн"]
+        queries = list(INGREDIENT_TERMS[:14])
         catalog = attach(
             service,
             client,

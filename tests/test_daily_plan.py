@@ -432,7 +432,7 @@ def test_daily_plan_rebuilds_cart_when_initial_selection_cannot_be_used():
 
             def structured(messages, schema, purpose):
                 if purpose == "nutrition_queries":
-                    return json.dumps({"queries": ["гречка", "суп"]})
+                    return json.dumps({"queries": ["гречка", "нут"]})
                 if purpose == "nutrition_selection":
                     return json.dumps(
                         {"items": [dict(CHOICE, id=999) if selection_error else CHOICE]}

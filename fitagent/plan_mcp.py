@@ -12,14 +12,11 @@ from fitagent.chat import basket_display
 from fitagent.meal_plan import PROFILE_ERROR, create_plan, plan_from_context
 from fitagent.nutrition import NUTRITION_ERROR
 from fitagent.nutrition_targets import TARGET_RANGE_ERROR
-from fitagent.safety_schema import SAFETY_ERROR
+from fitagent.safety_schema import SAFETY_CONTEXT_ERROR, SAFETY_ERROR
 from fitagent.vkusvill import PROTOCOL
 
 NAME = "create_nutrition_plan"
-ERROR = (
-    "Не удалось составить программу питания. Проверьте подключение "
-    "и настройки API Go, затем повторите /plan."
-)
+ERROR = "Не удалось составить программу питания. Убедитесь, что Ollama запущена, и повторите /plan."
 TOOL = {
     "name": NAME,
     "description": "Составить программу питания по текущей цели и памяти FitAgent.",
@@ -77,6 +74,7 @@ def tool_call(service, arguments, turn=None, *, name=NAME):
                     invalid,
                     PROFILE_ERROR,
                     SAFETY_ERROR,
+                    SAFETY_CONTEXT_ERROR,
                     TARGET_RANGE_ERROR,
                     daily_plan.ARGUMENT_ERROR,
                     daily_plan.PROFILE_ERROR,

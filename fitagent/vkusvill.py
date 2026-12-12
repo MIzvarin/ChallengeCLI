@@ -2,7 +2,6 @@
 
 import json
 import math
-import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from time import sleep
@@ -10,10 +9,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from fitagent.nutrition_schema import PRODUCT_TERMS, READY_DISH_TERMS
+
 MCP_URL = "https://mcp.vkusvill.ru/mcp"
 PROTOCOL = "2025-03-26"
 MCP_ERROR = "Не удалось получить товары ВкусВилла. Рекомендуемый рацион доступен без корзины."
 TOOLS = {"vkusvill_products_search", "vkusvill_product_details", "vkusvill_cart_link_create"}
+PUBLIC_SEARCH_TERMS = frozenset((*PRODUCT_TERMS, *READY_DISH_TERMS))
 SEARCH_BACKOFF = (0.5, 1.0)
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 MAX_RETRY_AFTER = 5
@@ -78,7 +80,7 @@ def validate_arguments(name, arguments):
             raise ValueError(MCP_ERROR)
         if (
             not isinstance(arguments["q"], str)
-            or not re.fullmatch(r"[а-яёА-ЯЁ][а-яёА-ЯЁ -]{0,79}", arguments["q"])
+            or arguments["q"] not in PUBLIC_SEARCH_TERMS
             or type(arguments["page"]) is not int
             or arguments["page"] != 1
             or type(arguments["limit"]) is not int
@@ -122,9 +124,10 @@ def validate_arguments(name, arguments):
 
 
 class VkusvillClient:
-    def __init__(self, transport=None, *, audit=None):
+    def __init__(self, transport=None, *, audit=None, offline=False):
         self.transport = transport
         self.audit = audit
+        self.offline = offline
 
     def _rpc(self, client, method, params, request_id=None, session=None):
         headers = {
@@ -177,6 +180,8 @@ class VkusvillClient:
 
     def call(self, name, arguments):
         validate_arguments(name, arguments)
+        if self.offline:
+            raise ValueError(MCP_ERROR)
         backoffs = SEARCH_BACKOFF if name == "vkusvill_products_search" else ()
         for attempt, backoff in enumerate((*backoffs, None), start=1):
             try:

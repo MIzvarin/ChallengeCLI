@@ -1,7 +1,7 @@
 """Fit ranked excerpts into Ollama's answer context and verify each proposed citation."""
 
 from fitagent.memory_schema import object_schema, string_schema
-from fitagent.rag_answer import RUSSIAN, _verbatim_evidence
+from fitagent.rag_answer import _verbatim_evidence
 from fitagent.rag_ollama import CORRECTION, prompt_fits
 
 PASSAGE_LIMIT = 3
@@ -85,7 +85,7 @@ def _verified_claims(ask, question, rows):
             row = rows[chunk - 1]
             text = claim["text"].strip()
             quote = _literal_quote(row.get("excerpt", row["text"]), claim["quote"])
-            if not quote or quote not in row["text"] or not RUSSIAN.search(text):
+            if not quote or quote not in row["text"] or not text:
                 raise ValueError
             claims.append((text, row, quote))
         return claims

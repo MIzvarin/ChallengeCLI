@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from support import EMPTY_TURN, safety_json
 from test_fitagent import fixture, profile
@@ -132,19 +132,16 @@ def test_followup_after_explicit_plan_uses_context_and_commits_one_chat_turn():
 
 
 def test_configured_chat_client_calls_real_stdio_tool_without_rerouting():
-    with (
-        tempfile.TemporaryDirectory() as directory,
-        patch.dict(os.environ, {"OPENCODE_API_KEY": ""}),
-    ):
+    with tempfile.TemporaryDirectory() as directory:
         store, _, _ = fixture(directory)
         service = build_service(store)
         # The empty database would return PROFILE_ERROR on the standalone path.
         try:
-            service.chat_plan({"payload": {}, "memory": {}, "shop": False})
+            service.chat_plan({"payload": None, "memory": {}, "shop": False})
         except ValueError as exc:
             assert str(exc) == ERROR
         else:
-            raise AssertionError("A model request without a key succeeded")
+            raise AssertionError("Accepted an invalid chat context")
         assert NAME in store.activity_logs() and "ошибка" in store.activity_logs()
 
 
@@ -375,10 +372,12 @@ def test_generated_menu_counts_as_last_answer_after_catalog_selection():
 
 def test_mcp_init_errors_leave_stdout_empty_and_hide_configuration():
     with tempfile.TemporaryDirectory() as directory:
-        for data_dir, url in (("/dev/null", "https://example.test"), (directory, "private-config")):
+        invalid_directory = Path(directory) / "private-config"
+        invalid_directory.touch()
+        for data_dir in ("/dev/null", str(invalid_directory)):
             result = subprocess.run(
                 [str(Path(sys.executable).with_name("fitagent")), "mcp"],
-                env=dict(os.environ, FITAGENT_DATA_DIR=data_dir, FITAGENT_API_URL=url),
+                env=dict(os.environ, FITAGENT_DATA_DIR=data_dir),
                 input="",
                 capture_output=True,
                 text=True,
@@ -386,11 +385,7 @@ def test_mcp_init_errors_leave_stdout_empty_and_hide_configuration():
             )
             assert result.returncode and not result.stdout
             assert "Проверьте доступ к папке данных" in result.stderr
-            assert (
-                "Traceback" not in result.stderr
-                and data_dir not in result.stderr
-                and url not in result.stderr
-            )
+            assert "Traceback" not in result.stderr and data_dir not in result.stderr
 
 
 def test_replacements_search_until_complete_with_saved_memory_and_plain_request():

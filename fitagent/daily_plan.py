@@ -12,7 +12,7 @@ from fitagent.memory_schema import object_schema, string_schema
 
 NAME = "create_daily_plan"
 ERROR = (
-    "Не удалось подготовить план на сегодня. Проверьте подключение и настройки API Go, "
+    "Не удалось подготовить план на сегодня. Убедитесь, что Ollama запущена, "
     "затем откройте FitAgent ещё раз."
 )
 PROFILE_ERROR = "Сначала заполните профиль в FitAgent, затем откройте план на сегодня."

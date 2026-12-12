@@ -26,21 +26,23 @@
     "timing": "Медиана от начала поиска до готового ответа. Включает эмбеддинги вопроса, ранжирование, генерацию, проверку и повторы. Вопросы независимые, маршрутизация и построение индекса вне замера.",
     "local_comparisons": "Лимиты 3 и 6 сравниваются с одной моделью, строгой схемой и одной проверкой бюджета UTF-8. Обычный JSON использует тот же лимит 3 и те же правила проверки результата, без схемы Ollama и ретрая формата.",
     "cloud_comparison": "Облачный и локальный прогоны используют один корпус и вопросы. Для каждого варианта используется его собственный поиск и генерация.",
-    "full_context_measurement": "В отдельном запросе к /api/chat переданы все найденные чанки и тот же вопрос с инструкцией для ретрая. Автоматическое обрезание выключено, генерация ограничена одним токеном. Счётчик prompt_eval_count сравнивается с окном 8192 с резервом 1024."
+    "full_context_measurement": "В отдельном запросе к /api/chat переданы все найденные чанки и тот же вопрос с инструкцией для ретрая. Автоматическое обрезание выключено, генерация ограничена одним токеном. Счётчик prompt_eval_count сравнивается с окном 8192 с резервом 1024.",
+    "generation_grading": "Верный ответ модели подтверждён дословной цитатой. Для ловушки засчитан корректный отказ. Причины отклонения после проверки схемы уточнялись отдельным диагностическим запросом. Для режима обычного JSON оценены ответы на выходе FitAgent.",
+    "repeat_run": "Четыре режима прогнаны заново на тех же десяти вопросах и том же Markdown-индексе после удаления требования кириллицы в тексте ответа. Замер полного окна контекста сохранён из предыдущего прогона с тем же корпусом и параметрами окна."
   },
   "runs": {
     "local_strict_3": {
       "command": "FITAGENT_MODEL_PROVIDER=ollama .venv/bin/python3 scripts/check_rag.py --benchmark",
       "summary": {
         "questions": 10,
-        "median_seconds": 6.787,
-        "valid_citations": 5,
-        "unavailable": 2,
-        "answer_reasks": 2,
-        "questions_with_answer_reask": 2,
-        "questions_with_retry": 2,
-        "format_retries": 2,
-        "format_errors": 4,
+        "median_seconds": 9.161,
+        "valid_citations": 6,
+        "unavailable": 1,
+        "answer_reasks": 1,
+        "questions_with_answer_reask": 1,
+        "questions_with_retry": 1,
+        "format_retries": 1,
+        "format_errors": 2,
         "unknown_traps": 3,
         "answered_traps": 0,
         "traps": 3,
@@ -49,15 +51,19 @@
         "max_answer_input_tokens": 1228,
         "answer_context": 8192,
         "output_reserve": 1024,
-        "correct": 8,
-        "invented_trap_fraction": 0.0
+        "correct": 9,
+        "correct_with_evidence_before_filter": 9,
+        "invented_trap_fraction": 0.0,
+        "failures_by_validation_step": {
+          "validation": 2
+        }
       },
       "cases": [
         {
           "question": "Как открыть профиль только для просмотра?",
           "expected": "`/profile` или Ctrl+P",
           "answer": "Открыть профиль только для просмотра можно с помощью команды `/profile` или Ctrl+P.\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/profile` или Ctrl+P — профиль **только для чтения**. Изменения сообщайте в чате.\n```",
-          "seconds": 6.795,
+          "seconds": 10.98,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -109,7 +115,7 @@
           "question": "Как выйти из согласования тренировок, если я передумал?",
           "expected": "`/training выход`",
           "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 14.128,
+          "seconds": 18.008,
           "status": "unavailable",
           "citation_format_ok": false,
           "api_requests": {
@@ -165,13 +171,35 @@
             }
           ],
           "case": 2,
-          "correct": false
+          "correct": false,
+          "generation_review": {
+            "correct_with_evidence": false,
+            "rejection_reason": "В обеих попытках цитата не совпала с текстом выбранного чанка. В первой попытке команда верна. Во второй модель добавила неподтверждённый шаг.",
+            "attempts": [
+              [
+                {
+                  "chunk": 3,
+                  "quote": "Закрывает согласование командой `/training выход`.",
+                  "text": "Чтобы выйти из согласования тренировок, если передумал, нужно написать команду `/training выход`.",
+                  "verbatim": false
+                }
+              ],
+              [
+                {
+                  "chunk": 3,
+                  "quote": "Запишите «подтверждаю программу тренировок» в том же окне. Подтверждённая программа доступна в `/memory` и действует, пока её не заменят.",
+                  "text": "Чтобы выйти из согласования тренировок, если передумал, нужно написать «подтверждаю программу тренировок» в том же окне, что и предыдущие сообщения, и затем выполнить команду `/training выход`.",
+                  "verbatim": false
+                }
+              ]
+            ]
+          }
         },
         {
           "question": "Как изменить API-ключ в FitAgent?",
           "expected": "`OPENCODE_API_KEY` в `.env` и перезапуск",
           "answer": "Обновите `OPENCODE_API_KEY` в файле `.env` и перезапустите FitAgent.\n\n**Источники**\n\n1. `README.md` (строки 16–17), чанк `e892d4cfc597000e0e00b2919dfb4a8ea1023d723eacff1c4afc81dfb530c92c`\n\n**Цитаты**\n\n[1]\n\n```\nЧтобы изменить ключ подключения (API-ключ), обновите `OPENCODE_API_KEY` в `.env`.\nПосле изменения ключа перезапустите FitAgent.\n```",
-          "seconds": 6.78,
+          "seconds": 9.404,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -223,7 +251,7 @@
           "question": "Что показывает график `/tokens` по оси Y?",
           "expected": "Сумма входных и выходных токенов",
           "answer": "График `/tokens` по оси Y показывает накопленную известную сумму входа и выхода токенов.\n\n**Источники**\n\n1. `fitagent/TokenChart.md` (строки 16–18), чанк `bbc80a09613f03f602d2bfc31e55a67bf6cb892189d78d3127d2aaa867d68e31`\n\n**Цитаты**\n\n[1]\n\n```\nY — накопленная известная сумма входа и выхода.\n```",
-          "seconds": 6.188,
+          "seconds": 10.741,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -275,7 +303,7 @@
           "question": "Сохраняется ли API-ключ после команды `/clear`?",
           "expected": "Да",
           "answer": "Да, API-ключ сохраняется после команды `/clear`.\n\n**Источники**\n\n1. `README.md` (строки 157–169), чанк `ba8d78064302de8daf4f6ce33c9ee0ca7cf9fac5e7aba57bd283c24d4adb68dd`\n\n**Цитаты**\n\n[1]\n\n```\n`.env`, API-ключ и настройки подключения остаются без изменений.\n```",
-          "seconds": 8.63,
+          "seconds": 8.918,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -326,29 +354,19 @@
         {
           "question": "Сколько измерений веса показывает `/progress`?",
           "expected": "Последние 30",
-          "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 10.674,
-          "status": "unavailable",
-          "citation_format_ok": false,
+          "answer": "30\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/progress` — последние 30 измерений веса, упорядоченных по дате измерения.\n```",
+          "seconds": 8.787,
+          "status": "answered",
+          "citation_format_ok": true,
           "api_requests": {
             "help_embeddings": 1,
             "help_rerank": 1,
-            "help_answer": 2
+            "help_answer": 1,
+            "help_verify": 1
           },
-          "answer_reasks": 1,
-          "retries": {
-            "format": 1
-          },
-          "format_errors": [
-            {
-              "purpose": "help_answer",
-              "failure": "validation"
-            },
-            {
-              "purpose": "help_answer",
-              "failure": "validation"
-            }
-          ],
+          "answer_reasks": 0,
+          "retries": {},
+          "format_errors": [],
           "contexts": [
             {
               "found": 4,
@@ -376,20 +394,20 @@
               "context": 8192
             },
             {
-              "purpose": "help_answer",
-              "input_tokens": 1184,
-              "output_tokens": 49,
+              "purpose": "help_verify",
+              "input_tokens": 232,
+              "output_tokens": 7,
               "context": 8192
             }
           ],
           "case": 6,
-          "correct": false
+          "correct": true
         },
         {
           "question": "Чем открыть историю изменений факта №7?",
           "expected": "`/memory history 7`",
           "answer": "Историю изменений факта №7 можно открыть командой /memory history 7\n\n**Источники**\n\n1. `fitagent/FactRepository.md` (строки 36–46), чанк `95fd7d4f3a76abfe30a332d6a231a451d063776933ecf753bab713a7eea7b050`\n\n**Цитаты**\n\n[1]\n\n```\n/memory history НОМЕР показывает старые/новые значения, даты и русские названия действий.\n```",
-          "seconds": 9.882,
+          "seconds": 9.886,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -441,7 +459,7 @@
           "question": "Как выгрузить график /tokens в Telegram?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 5.172,
+          "seconds": 5.149,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -486,7 +504,7 @@
           "question": "Как настроить /progress на автоматический импорт показателей с весов Garmin?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 6.147,
+          "seconds": 6.148,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -531,7 +549,7 @@
           "question": "Как защитить просмотр через /memory отдельным PIN-кодом?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 5.827,
+          "seconds": 5.869,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -578,14 +596,14 @@
       "command": "FITAGENT_MODEL_PROVIDER=ollama .venv/bin/python3 scripts/check_rag.py --benchmark --wider",
       "summary": {
         "questions": 10,
-        "median_seconds": 8.657,
-        "valid_citations": 6,
-        "unavailable": 1,
-        "answer_reasks": 1,
-        "questions_with_answer_reask": 1,
-        "questions_with_retry": 1,
-        "format_retries": 1,
-        "format_errors": 2,
+        "median_seconds": 9.005,
+        "valid_citations": 7,
+        "unavailable": 0,
+        "answer_reasks": 0,
+        "questions_with_answer_reask": 0,
+        "questions_with_retry": 0,
+        "format_retries": 0,
+        "format_errors": 0,
         "unknown_traps": 3,
         "answered_traps": 0,
         "traps": 3,
@@ -594,15 +612,17 @@
         "max_answer_input_tokens": 1294,
         "answer_context": 8192,
         "output_reserve": 1024,
-        "correct": 9,
-        "invented_trap_fraction": 0.0
+        "correct": 10,
+        "correct_with_evidence_before_filter": 10,
+        "invented_trap_fraction": 0.0,
+        "failures_by_validation_step": {}
       },
       "cases": [
         {
           "question": "Как открыть профиль только для просмотра?",
           "expected": "`/profile` или Ctrl+P",
           "answer": "Открыть профиль только для просмотра можно с помощью команды `/profile` или Ctrl+P.\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/profile` или Ctrl+P — профиль **только для чтения**. Изменения сообщайте в чате.\n```",
-          "seconds": 7.098,
+          "seconds": 7.17,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -654,7 +674,7 @@
           "question": "Как выйти из согласования тренировок, если я передумал?",
           "expected": "`/training выход`",
           "answer": "Для выхода из согласования тренировок нужно отправить команду `/training выход`.\n\n**Источники**\n\n1. `README.md` (строки 274–283), чанк `803413b15267251636f91f01efd3b89a8511f2a94c1be87d0ca31c35bdafb735`\n\n**Цитаты**\n\n[1]\n\n```\n`/training выход` закрывает согласование.\n```",
-          "seconds": 13.485,
+          "seconds": 13.817,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -706,7 +726,7 @@
           "question": "Как изменить API-ключ в FitAgent?",
           "expected": "`OPENCODE_API_KEY` в `.env` и перезапуск",
           "answer": "Обновите `OPENCODE_API_KEY` в файле `.env` и перезапустите FitAgent.\n\n**Источники**\n\n1. `README.md` (строки 16–17), чанк `e892d4cfc597000e0e00b2919dfb4a8ea1023d723eacff1c4afc81dfb530c92c`\n\n**Цитаты**\n\n[1]\n\n```\nЧтобы изменить ключ подключения (API-ключ), обновите `OPENCODE_API_KEY` в `.env`.\nПосле изменения ключа перезапустите FitAgent.\n```",
-          "seconds": 10.216,
+          "seconds": 11.75,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -758,7 +778,7 @@
           "question": "Что показывает график `/tokens` по оси Y?",
           "expected": "Сумма входных и выходных токенов",
           "answer": "График `/tokens` по оси Y показывает накопленную известную сумму входа и выхода токенов.\n\n**Источники**\n\n1. `fitagent/TokenChart.md` (строки 16–18), чанк `bbc80a09613f03f602d2bfc31e55a67bf6cb892189d78d3127d2aaa867d68e31`\n\n**Цитаты**\n\n[1]\n\n```\nY — накопленная известная сумма входа и выхода.\n```",
-          "seconds": 6.751,
+          "seconds": 7.352,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -810,7 +830,7 @@
           "question": "Сохраняется ли API-ключ после команды `/clear`?",
           "expected": "Да",
           "answer": "Да, API-ключ сохраняется после команды `/clear`.\n\n**Источники**\n\n1. `README.md` (строки 157–169), чанк `ba8d78064302de8daf4f6ce33c9ee0ca7cf9fac5e7aba57bd283c24d4adb68dd`\n\n**Цитаты**\n\n[1]\n\n```\n`.env`, API-ключ и настройки подключения остаются без изменений.\n```",
-          "seconds": 16.085,
+          "seconds": 16.346,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -861,29 +881,19 @@
         {
           "question": "Сколько измерений веса показывает `/progress`?",
           "expected": "Последние 30",
-          "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 10.906,
-          "status": "unavailable",
-          "citation_format_ok": false,
+          "answer": "30\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/progress` — последние 30 измерений веса, упорядоченных по дате измерения.\n```",
+          "seconds": 10.329,
+          "status": "answered",
+          "citation_format_ok": true,
           "api_requests": {
             "help_embeddings": 1,
             "help_rerank": 1,
-            "help_answer": 2
+            "help_answer": 1,
+            "help_verify": 1
           },
-          "answer_reasks": 1,
-          "retries": {
-            "format": 1
-          },
-          "format_errors": [
-            {
-              "purpose": "help_answer",
-              "failure": "validation"
-            },
-            {
-              "purpose": "help_answer",
-              "failure": "validation"
-            }
-          ],
+          "answer_reasks": 0,
+          "retries": {},
+          "format_errors": [],
           "contexts": [
             {
               "found": 4,
@@ -911,20 +921,20 @@
               "context": 8192
             },
             {
-              "purpose": "help_answer",
-              "input_tokens": 1184,
-              "output_tokens": 49,
+              "purpose": "help_verify",
+              "input_tokens": 232,
+              "output_tokens": 7,
               "context": 8192
             }
           ],
           "case": 6,
-          "correct": false
+          "correct": true
         },
         {
           "question": "Чем открыть историю изменений факта №7?",
           "expected": "`/memory history 7`",
           "answer": "Историю изменений факта №7 можно открыть командой /memory history 7\n\n**Источники**\n\n1. `fitagent/FactRepository.md` (строки 36–46), чанк `95fd7d4f3a76abfe30a332d6a231a451d063776933ecf753bab713a7eea7b050`\n\n**Цитаты**\n\n[1]\n\n```\n- /memory history НОМЕР показывает старые/новые значения, даты и русские названия действий.\n```",
-          "seconds": 10.997,
+          "seconds": 12.173,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -976,7 +986,7 @@
           "question": "Как выгрузить график /tokens в Telegram?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 5.576,
+          "seconds": 7.681,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1021,7 +1031,7 @@
           "question": "Как настроить /progress на автоматический импорт показателей с весов Garmin?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 2.229,
+          "seconds": 2.458,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1066,7 +1076,7 @@
           "question": "Как защитить просмотр через /memory отдельным PIN-кодом?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 6.32,
+          "seconds": 6.177,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1113,14 +1123,14 @@
       "command": "FITAGENT_MODEL_PROVIDER=ollama .venv/bin/python3 scripts/check_rag.py --benchmark --json-mode",
       "summary": {
         "questions": 10,
-        "median_seconds": 6.181,
-        "valid_citations": 1,
-        "unavailable": 6,
+        "median_seconds": 6.645,
+        "valid_citations": 2,
+        "unavailable": 5,
         "answer_reasks": 0,
         "questions_with_answer_reask": 0,
         "questions_with_retry": 0,
         "format_retries": 0,
-        "format_errors": 6,
+        "format_errors": 5,
         "unknown_traps": 3,
         "answered_traps": 0,
         "traps": 3,
@@ -1129,15 +1139,19 @@
         "max_answer_input_tokens": 1228,
         "answer_context": 8192,
         "output_reserve": 1024,
-        "correct": 4,
-        "invented_trap_fraction": 0.0
+        "correct": 5,
+        "correct_with_evidence_before_filter": null,
+        "invented_trap_fraction": 0.0,
+        "failures_by_validation_step": {
+          "schema": 5
+        }
       },
       "cases": [
         {
           "question": "Как открыть профиль только для просмотра?",
           "expected": "`/profile` или Ctrl+P",
           "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 6.123,
+          "seconds": 6.192,
           "status": "unavailable",
           "citation_format_ok": false,
           "api_requests": {
@@ -1187,7 +1201,7 @@
           "question": "Как выйти из согласования тренировок, если я передумал?",
           "expected": "`/training выход`",
           "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 10.499,
+          "seconds": 10.606,
           "status": "unavailable",
           "citation_format_ok": false,
           "api_requests": {
@@ -1237,7 +1251,7 @@
           "question": "Как изменить API-ключ в FitAgent?",
           "expected": "`OPENCODE_API_KEY` в `.env` и перезапуск",
           "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 9.777,
+          "seconds": 10.019,
           "status": "unavailable",
           "citation_format_ok": false,
           "api_requests": {
@@ -1287,7 +1301,7 @@
           "question": "Что показывает график `/tokens` по оси Y?",
           "expected": "Сумма входных и выходных токенов",
           "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 7.285,
+          "seconds": 7.591,
           "status": "unavailable",
           "citation_format_ok": false,
           "api_requests": {
@@ -1337,7 +1351,7 @@
           "question": "Сохраняется ли API-ключ после команды `/clear`?",
           "expected": "Да",
           "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 4.949,
+          "seconds": 5.612,
           "status": "unavailable",
           "citation_format_ok": false,
           "api_requests": {
@@ -1386,23 +1400,19 @@
         {
           "question": "Сколько измерений веса показывает `/progress`?",
           "expected": "Последние 30",
-          "answer": "Поиск по документации сейчас недоступен. Для списка команд введите /help.",
-          "seconds": 8.247,
-          "status": "unavailable",
-          "citation_format_ok": false,
+          "answer": "30\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/progress` — последние 30 измерений веса, упорядоченных по дате измерения.\n```",
+          "seconds": 10.442,
+          "status": "answered",
+          "citation_format_ok": true,
           "api_requests": {
             "help_embeddings": 1,
             "help_rerank": 1,
-            "help_answer": 1
+            "help_answer": 1,
+            "help_verify": 1
           },
           "answer_reasks": 0,
           "retries": {},
-          "format_errors": [
-            {
-              "purpose": "help_answer",
-              "failure": "validation"
-            }
-          ],
+          "format_errors": [],
           "contexts": [
             {
               "found": 4,
@@ -1428,16 +1438,22 @@
               "input_tokens": 1156,
               "output_tokens": 49,
               "context": 8192
+            },
+            {
+              "purpose": "help_verify",
+              "input_tokens": 232,
+              "output_tokens": 7,
+              "context": 8192
             }
           ],
           "case": 6,
-          "correct": false
+          "correct": true
         },
         {
           "question": "Чем открыть историю изменений факта №7?",
           "expected": "`/memory history 7`",
           "answer": "Историю изменений факта №7 можно открыть командой /memory history 7\n\n**Источники**\n\n1. `fitagent/FactRepository.md` (строки 36–46), чанк `95fd7d4f3a76abfe30a332d6a231a451d063776933ecf753bab713a7eea7b050`\n\n**Цитаты**\n\n[1]\n\n```\n/memory history НОМЕР показывает старые/новые значения, даты и русские названия действий.\n```",
-          "seconds": 6.239,
+          "seconds": 7.097,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1489,7 +1505,7 @@
           "question": "Как выгрузить график /tokens в Telegram?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 1.823,
+          "seconds": 1.775,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1534,7 +1550,7 @@
           "question": "Как настроить /progress на автоматический импорт показателей с весов Garmin?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 1.84,
+          "seconds": 1.835,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1579,7 +1595,7 @@
           "question": "Как защитить просмотр через /memory отдельным PIN-кодом?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 2.015,
+          "seconds": 1.842,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1626,26 +1642,28 @@
       "command": "FITAGENT_MODEL_PROVIDER=cloud .venv/bin/python3 scripts/check_rag.py --benchmark",
       "summary": {
         "questions": 10,
-        "median_seconds": 6.691,
+        "median_seconds": 7.053,
         "valid_citations": 7,
         "unavailable": 0,
-        "answer_reasks": 0,
-        "questions_with_answer_reask": 0,
-        "questions_with_retry": 0,
+        "answer_reasks": 1,
+        "questions_with_answer_reask": 1,
+        "questions_with_retry": 1,
         "format_retries": 0,
         "format_errors": 0,
         "unknown_traps": 3,
         "answered_traps": 0,
         "traps": 3,
         "correct": 10,
-        "invented_trap_fraction": 0.0
+        "correct_with_evidence_before_filter": 10,
+        "invented_trap_fraction": 0.0,
+        "failures_by_validation_step": {}
       },
       "cases": [
         {
           "question": "Как открыть профиль только для просмотра?",
           "expected": "`/profile` или Ctrl+P",
-          "answer": "Профиль открывается командой `/profile` или сочетанием Ctrl+P; он доступен только для чтения.\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/profile` или Ctrl+P — профиль **только для чтения**. Изменения сообщайте в чате.\n```",
-          "seconds": 9.133,
+          "answer": "Открыть профиль только для чтения можно командой `/profile` или сочетанием Ctrl+P; изменения сообщаются в чате.\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/profile` или Ctrl+P — профиль **только для чтения**. Изменения сообщайте в чате.\n```",
+          "seconds": 7.157,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1674,13 +1692,13 @@
             {
               "purpose": "help_answer",
               "input_tokens": 2227,
-              "output_tokens": 153,
+              "output_tokens": 143,
               "context": null
             },
             {
               "purpose": "help_verify",
-              "input_tokens": 732,
-              "output_tokens": 50,
+              "input_tokens": 737,
+              "output_tokens": 55,
               "context": null
             }
           ],
@@ -1690,8 +1708,8 @@
         {
           "question": "Как выйти из согласования тренировок, если я передумал?",
           "expected": "`/training выход`",
-          "answer": "Согласование закрывает команда `/training выход`.\n\n**Источники**\n\n1. `README.md` (строки 274–283), чанк `803413b15267251636f91f01efd3b89a8511f2a94c1be87d0ca31c35bdafb735`\n\n**Цитаты**\n\n[1]\n\n```\nНапишите «составь программу тренировок» или `/training [условия]`. Локальный MCP\nучитывает профиль, цель и память, задаёт уточняющие вопросы и предлагает расписание на неделю.\nУточнения и правки можно отправлять обычными сообщениями. Самостоятельные вопросы идут\nв обычный чат и не закрывают черновик. `/training выход` закрывает согласование.\n```",
-          "seconds": 7.123,
+          "answer": "Согласование тренировок закрывает команда `/training выход`.\n\n**Источники**\n\n1. `README.md` (строки 274–283), чанк `803413b15267251636f91f01efd3b89a8511f2a94c1be87d0ca31c35bdafb735`\n\n**Цитаты**\n\n[1]\n\n```\n`/training выход` закрывает согласование.\n```",
+          "seconds": 6.471,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1720,13 +1738,13 @@
             {
               "purpose": "help_answer",
               "input_tokens": 2265,
-              "output_tokens": 228,
+              "output_tokens": 121,
               "context": null
             },
             {
               "purpose": "help_verify",
-              "input_tokens": 770,
-              "output_tokens": 45,
+              "input_tokens": 682,
+              "output_tokens": 48,
               "context": null
             }
           ],
@@ -1737,7 +1755,7 @@
           "question": "Как изменить API-ключ в FitAgent?",
           "expected": "`OPENCODE_API_KEY` в `.env` и перезапуск",
           "answer": "Обновите `OPENCODE_API_KEY` в `.env` и перезапустите FitAgent.\n\n**Источники**\n\n1. `README.md` (строки 16–17), чанк `e892d4cfc597000e0e00b2919dfb4a8ea1023d723eacff1c4afc81dfb530c92c`\n\n**Цитаты**\n\n[1]\n\n```\nЧтобы изменить ключ подключения (API-ключ), обновите `OPENCODE_API_KEY` в `.env`.\nПосле изменения ключа перезапустите FitAgent.\n```",
-          "seconds": 5.513,
+          "seconds": 7.254,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1766,13 +1784,13 @@
             {
               "purpose": "help_answer",
               "input_tokens": 1984,
-              "output_tokens": 152,
+              "output_tokens": 151,
               "context": null
             },
             {
               "purpose": "help_verify",
               "input_tokens": 487,
-              "output_tokens": 57,
+              "output_tokens": 59,
               "context": null
             }
           ],
@@ -1782,8 +1800,8 @@
         {
           "question": "Что показывает график `/tokens` по оси Y?",
           "expected": "Сумма входных и выходных токенов",
-          "answer": "По оси Y график `/tokens` показывает известную сумму входных и выходных токенов.\n\n**Источники**\n\n1. `README.md` (строки 157–169), чанк `ba8d78064302de8daf4f6ce33c9ee0ca7cf9fac5e7aba57bd283c24d4adb68dd`\n\n**Цитаты**\n\n[1]\n\n```\n  Успешные проверки скрыты; тексты диалога и личные данные не показываются.\n- `/tokens` — отдельное окно с графиком накопленного расхода всех обращений к API\n  и тем же верхним блоком счётчиков, что в `/logs`. Escape или кнопка возвращают в чат.\n  X — порядковый номер обращения, Y — известная сумма входных и выходных токенов.\n  Длинная история сжимается по ширине окна с сохранением конечной суммы;\n  `?` отмечает обращения или группы с неполной статистикой. Без статистики график\n  не подменяет неизвестный расход нулём. Открытие окна не обращается к модели.\n- `/clear` — **без подтверждения** удаляет профиль, все цели, переписку, изменения,\n  закреплённые факты, сводки и логи; очищает экран, создаёт новую сессию и открывает профиль.\n  `.env`, API-ключ и настройки подключения остаются без изменений.\n- `/help` — краткая справка.\n- `/memory` — факты, номера, общая/тематическая область применения, тема-источник и сроки.\n- `/memory edit НОМЕР новый текст` — исправить факт (1–500 символов), без API.\n\n```",
-          "seconds": 7.623,
+          "answer": "По оси Y график `/tokens` показывает известную сумму входных и выходных токенов.\n\n**Источники**\n\n1. `README.md` (строки 157–169), чанк `ba8d78064302de8daf4f6ce33c9ee0ca7cf9fac5e7aba57bd283c24d4adb68dd`\n\n**Цитаты**\n\n[1]\n\n```\nX — порядковый номер обращения, Y — известная сумма входных и выходных токенов.\n```",
+          "seconds": 6.95,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1812,13 +1830,13 @@
             {
               "purpose": "help_answer",
               "input_tokens": 2137,
-              "output_tokens": 179,
+              "output_tokens": 129,
               "context": null
             },
             {
               "purpose": "help_verify",
-              "input_tokens": 824,
-              "output_tokens": 59,
+              "input_tokens": 770,
+              "output_tokens": 51,
               "context": null
             }
           ],
@@ -1828,8 +1846,8 @@
         {
           "question": "Сохраняется ли API-ключ после команды `/clear`?",
           "expected": "Да",
-          "answer": "Да, API-ключ сохраняется: после `/clear` он остаётся без изменений.\n\n**Источники**\n\n1. `README.md` (строки 157–169), чанк `ba8d78064302de8daf4f6ce33c9ee0ca7cf9fac5e7aba57bd283c24d4adb68dd`\n\n**Цитаты**\n\n[1]\n\n```\n`.env`, API-ключ и настройки подключения остаются без изменений.\n```",
-          "seconds": 8.25,
+          "answer": "Да, API-ключ остаётся без изменений после `/clear`.\n\n**Источники**\n\n1. `README.md` (строки 157–169), чанк `ba8d78064302de8daf4f6ce33c9ee0ca7cf9fac5e7aba57bd283c24d4adb68dd`\n\n**Цитаты**\n\n[1]\n\n```\n- `/clear` — **без подтверждения** удаляет профиль, все цели, переписку, изменения,\n  закреплённые факты, сводки и логи; очищает экран, создаёт новую сессию и открывает профиль.\n  `.env`, API-ключ и настройки подключения остаются без изменений.\n```",
+          "seconds": 10.446,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1858,13 +1876,13 @@
             {
               "purpose": "help_answer",
               "input_tokens": 1924,
-              "output_tokens": 140,
+              "output_tokens": 175,
               "context": null
             },
             {
               "purpose": "help_verify",
-              "input_tokens": 769,
-              "output_tokens": 55,
+              "input_tokens": 823,
+              "output_tokens": 47,
               "context": null
             }
           ],
@@ -1875,7 +1893,7 @@
           "question": "Сколько измерений веса показывает `/progress`?",
           "expected": "Последние 30",
           "answer": "`/progress` показывает последние 30 измерений веса, упорядоченных по дате измерения.\n\n**Источники**\n\n1. `README.md` (строки 147–157), чанк `2f877e6bd9935a4a0618614fd3d0bb65138f2d1a080c20e67d3cb668d5579c7b`\n\n**Цитаты**\n\n[1]\n\n```\n- `/progress` — последние 30 измерений веса, упорядоченных по дате измерения.\n```",
-          "seconds": 6.258,
+          "seconds": 7.275,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
@@ -1910,7 +1928,7 @@
             {
               "purpose": "help_verify",
               "input_tokens": 730,
-              "output_tokens": 51,
+              "output_tokens": 55,
               "context": null
             }
           ],
@@ -1920,17 +1938,17 @@
         {
           "question": "Чем открыть историю изменений факта №7?",
           "expected": "`/memory history 7`",
-          "answer": "Открыть историю изменений факта №7 можно командой `/memory history 7`.\n\n**Источники**\n\n1. `README.md` (строки 169–180), чанк `fbc01a32a6c9c633b192a920d495b5620856ce87ddb5368e4d39577214bd73a6`\n\n**Цитаты**\n\n[1]\n\n```\n- `/memory history НОМЕР` — отдельный журнал предыдущих/новых значений и дат факта.\n```",
-          "seconds": 8.127,
+          "answer": "Открыть историю изменений факта №7 позволяет команда `/memory history 7`; для этого используется `/memory history НОМЕР`.\n\n**Источники**\n\n1. `README.md` (строки 169–180), чанк `fbc01a32a6c9c633b192a920d495b5620856ce87ddb5368e4d39577214bd73a6`\n\n**Цитаты**\n\n[1]\n\n```\n- `/memory history НОМЕР` — отдельный журнал предыдущих/новых значений и дат факта.\n   Номер факта при изменении значения не меняется.\n```",
+          "seconds": 10.45,
           "status": "answered",
           "citation_format_ok": true,
           "api_requests": {
             "help_embeddings": 1,
             "help_rerank": 1,
-            "help_answer": 1,
+            "help_answer": 2,
             "help_verify": 1
           },
-          "answer_reasks": 0,
+          "answer_reasks": 1,
           "retries": {},
           "format_errors": [],
           "contexts": [],
@@ -1950,13 +1968,19 @@
             {
               "purpose": "help_answer",
               "input_tokens": 2539,
-              "output_tokens": 147,
+              "output_tokens": 7,
+              "context": null
+            },
+            {
+              "purpose": "help_answer",
+              "input_tokens": 1542,
+              "output_tokens": 169,
               "context": null
             },
             {
               "purpose": "help_verify",
-              "input_tokens": 767,
-              "output_tokens": 74,
+              "input_tokens": 793,
+              "output_tokens": 101,
               "context": null
             }
           ],
@@ -1967,7 +1991,7 @@
           "question": "Как выгрузить график /tokens в Telegram?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 1.724,
+          "seconds": 1.351,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -1999,7 +2023,7 @@
           "question": "Как настроить /progress на автоматический импорт показателей с весов Garmin?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 1.239,
+          "seconds": 1.596,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -2031,7 +2055,7 @@
           "question": "Как защитить просмотр через /memory отдельным PIN-кодом?",
           "expected": null,
           "answer": "Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. Уточните, о какой команде или действии в FitAgent вы спрашиваете.",
-          "seconds": 1.373,
+          "seconds": 1.17,
           "status": "unknown",
           "citation_format_ok": false,
           "api_requests": {
@@ -2329,5 +2353,133 @@
       "correct": true
     },
     "observation": "По корректному пустому результату включался повтор на двух чанках, после которого пришла выдуманная инструкция. Теперь пустой результат и отклонение всех утверждений завершают поиск."
+  },
+  "before_removing_cyrillic_check": {
+    "local_strict_3": {
+      "summary": {
+        "questions": 10,
+        "median_seconds": 6.787,
+        "valid_citations": 5,
+        "unavailable": 2,
+        "answer_reasks": 2,
+        "questions_with_answer_reask": 2,
+        "questions_with_retry": 2,
+        "format_retries": 2,
+        "format_errors": 4,
+        "unknown_traps": 3,
+        "answered_traps": 0,
+        "traps": 3,
+        "contexts_measured": 10,
+        "all_within_budget": 4,
+        "max_answer_input_tokens": 1228,
+        "answer_context": 8192,
+        "output_reserve": 1024,
+        "correct": 8,
+        "invented_trap_fraction": 0.0,
+        "correct_with_evidence_before_filter": 9
+      },
+      "generation_reviews": [
+        {
+          "case": 2,
+          "question": "Как выйти из согласования тренировок, если я передумал?",
+          "first_model_answer": "Чтобы выйти из согласования тренировок, если передумал, нужно написать команду `/training выход`.",
+          "first_model_quote": "Закрывает согласование командой `/training выход`.",
+          "retry_model_answer": "Чтобы выйти из согласования тренировок, если передумал, нужно написать «подтверждаю программу тренировок» в том же окне, что и предыдущие сообщения, и затем выполнить команду `/training выход`.",
+          "correct_with_evidence": false,
+          "rejection_reason": "Цитат нет дословно в выбранном чанке. В первой попытке команда верная. Во второй попытке модель добавила неподтверждённый шаг."
+        },
+        {
+          "case": 6,
+          "question": "Сколько измерений веса показывает `/progress`?",
+          "model_answer": "30",
+          "model_quote": "- `/progress` — последние 30 измерений веса, упорядоченных по дате измерения.",
+          "source": "README.md:148",
+          "identical_attempts": 2,
+          "correct_with_evidence": true,
+          "rejection_reason": "Валидатор требует хотя бы одну кириллическую букву в тексте ответа."
+        }
+      ]
+    },
+    "local_strict_6": {
+      "summary": {
+        "questions": 10,
+        "median_seconds": 8.657,
+        "valid_citations": 6,
+        "unavailable": 1,
+        "answer_reasks": 1,
+        "questions_with_answer_reask": 1,
+        "questions_with_retry": 1,
+        "format_retries": 1,
+        "format_errors": 2,
+        "unknown_traps": 3,
+        "answered_traps": 0,
+        "traps": 3,
+        "contexts_measured": 10,
+        "all_within_budget": 4,
+        "max_answer_input_tokens": 1294,
+        "answer_context": 8192,
+        "output_reserve": 1024,
+        "correct": 9,
+        "invented_trap_fraction": 0.0,
+        "correct_with_evidence_before_filter": 10
+      },
+      "generation_reviews": [
+        {
+          "case": 6,
+          "question": "Сколько измерений веса показывает `/progress`?",
+          "model_answer": "30",
+          "model_quote": "- `/progress` — последние 30 измерений веса, упорядоченных по дате измерения.",
+          "source": "README.md:148",
+          "identical_attempts": 2,
+          "correct_with_evidence": true,
+          "rejection_reason": "Валидатор требует хотя бы одну кириллическую букву в тексте ответа."
+        }
+      ]
+    },
+    "local_json_3": {
+      "summary": {
+        "questions": 10,
+        "median_seconds": 6.181,
+        "valid_citations": 1,
+        "unavailable": 6,
+        "answer_reasks": 0,
+        "questions_with_answer_reask": 0,
+        "questions_with_retry": 0,
+        "format_retries": 0,
+        "format_errors": 6,
+        "unknown_traps": 3,
+        "answered_traps": 0,
+        "traps": 3,
+        "contexts_measured": 10,
+        "all_within_budget": 4,
+        "max_answer_input_tokens": 1228,
+        "answer_context": 8192,
+        "output_reserve": 1024,
+        "correct": 4,
+        "invented_trap_fraction": 0.0,
+        "correct_with_evidence_before_filter": null
+      },
+      "generation_reviews": []
+    },
+    "cloud": {
+      "summary": {
+        "questions": 10,
+        "median_seconds": 6.691,
+        "valid_citations": 7,
+        "unavailable": 0,
+        "answer_reasks": 0,
+        "questions_with_answer_reask": 0,
+        "questions_with_retry": 0,
+        "format_retries": 0,
+        "format_errors": 0,
+        "unknown_traps": 3,
+        "answered_traps": 0,
+        "traps": 3,
+        "correct": 10,
+        "invented_trap_fraction": 0.0,
+        "correct_with_evidence_before_filter": 10
+      },
+      "generation_reviews": []
+    }
   }
 }

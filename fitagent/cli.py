@@ -4,15 +4,19 @@ import argparse
 import asyncio
 import os
 import sqlite3
+import sys
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 from dotenv import load_dotenv
 
-from fitagent.documentation_help import UNAVAILABLE, DocumentationHelp
+from fitagent.documentation_help import SOURCE_ROOT, UNAVAILABLE, DocumentationHelp
+from fitagent.local_model import LocalModelClient
 from fitagent.nutrition import NutritionShopping
-from fitagent.provider import DEFAULT_MODEL, ModelClient
-from fitagent.rag_ollama import OllamaHelp, use_ollama_help
+from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient, offline_mode
+from fitagent.public_help import PublicHelpFallback
+from fitagent.rag_ollama import OllamaHelp
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
 from fitagent.vkusvill import VkusvillClient
@@ -22,16 +26,15 @@ def build_service(store):
     def audit(kind, details):
         store.event(kind, details, datetime.now().astimezone())
 
-    client = ModelClient(
-        os.environ.get("OPENCODE_API_KEY", ""),
-        os.environ.get(
-            "FITAGENT_API_URL", "https://opencode.ai/inference/go/openai/v1/chat/completions"
-        ),
-        os.environ.get("FITAGENT_MODEL", DEFAULT_MODEL),
-        store.session_id(),
-        audit,
-    )
-    nutrition = NutritionShopping(client, VkusvillClient(audit=audit), audit=audit)
+    client = LocalModelClient(store.session_id(), audit)
+    offline = offline_mode()
+    nutrition = NutritionShopping(client, VkusvillClient(audit=audit, offline=offline), audit=audit)
+    key = os.environ.get("OPENCODE_API_KEY", "").strip()
+
+    def cloud():
+        return ModelClient(key, GO_CHAT_URL, DEFAULT_MODEL, str(uuid4()), audit)
+
+    fallback = PublicHelpFallback(cloud if key else None, SOURCE_ROOT, audit, offline=offline)
 
     def chat_plan(turn):
         from fitagent.plan_mcp import request_plan
@@ -50,9 +53,13 @@ def build_service(store):
         chat_plan=chat_plan,
         training_request=training_request,
         documentation_help=DocumentationHelp(
-            store, client, audit, ollama=OllamaHelp(audit) if use_ollama_help() else None
+            store, client, audit, ollama=OllamaHelp(audit), public_fallback=fallback
         ),
     )
+
+
+def ask_documentation(service, question):
+    return service.documentation_help.answer_request(question)
 
 
 def main(argv=None, *, from_chat=False):
@@ -115,9 +122,8 @@ def main(argv=None, *, from_chat=False):
             "Не удалось запустить FitAgent. Проверьте доступ к папке данных и настройки API в .env.\n",
         )
     if args.command == "rag-ask":
-        result = service.documentation_help.answer(
-            {question: {"describe_command": None, "search_query": question}}
-        )
+        result = ask_documentation(service, question)
+        print(service.documentation_help.mode, file=sys.stderr)
         if result == UNAVAILABLE:
             parser.exit(1, f"{result}\n")
         print(result)

@@ -133,9 +133,10 @@ class NutritionShopping:
         try:
             value = self.structured(ROUTE_PROMPT, ROUTE_SCHEMA, payload, "nutrition_route")
             if value["action"] == "none":
+                # Only a clarification route is allowed to ask about shopping.
+                value["question"] = ""
                 valid = (
-                    not value["question"]
-                    and not value["period"]
+                    not value["period"]
                     and value["food_format"] == "unknown"
                     and not value["cheaper"]
                     and not value["goal_related"]

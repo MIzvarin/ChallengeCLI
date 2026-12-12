@@ -12,6 +12,7 @@ import httpx
 from fitagent.domain import PROFILE_SEX_OPTIONS
 from fitagent.goal_workflow import ACCEPT_PLAN
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
+from fitagent.public_help import LOCAL_MODE
 from fitagent.rag_answer import format_grounded_answer, grounded_answers
 from fitagent.rag_chunks import corpus_digest, read_documentation
 from fitagent.rag_embeddings import embed_texts, embedding_settings
@@ -242,7 +243,9 @@ def _route_result(text, history, history_summary, data, *, local):
 class DocumentationHelp:
     """Keep guide questions and documentation separate from fitness context and actions."""
 
-    def __init__(self, store, client, audit, *, root=SOURCE_ROOT, ollama=None):
+    def __init__(
+        self, store, client, audit, *, root=SOURCE_ROOT, ollama=None, public_fallback=None
+    ):
         self.store = store
         self.path = (
             ollama_index_path(store.directory) if ollama else store.directory / "rag.sqlite3"
@@ -251,11 +254,32 @@ class DocumentationHelp:
         self.audit = audit
         self.root = root
         self.ollama = ollama
+        self.public_fallback = public_fallback
         self.passage_limit = PASSAGE_LIMIT
+
+    @property
+    def mode(self):
+        return self.public_fallback.mode if self.public_fallback else LOCAL_MODE
+
+    def _public_answer(self, text):
+        if self.ollama and self.public_fallback:
+            return self.public_fallback.answer(text, self.answer, failures=(NO_ANSWER, UNAVAILABLE))
+        return None
+
+    def answer_request(self, text):
+        public = self._public_answer(text)
+        if public is not None:
+            return public
+        return self.answer({text: {"describe_command": None, "search_query": text}})
 
     def prepare_turn(self, text, session, clock):
         if _explicit_command(text) or text.casefold() in PROFILE_SEX_OPTIONS:
             return text, ""
+        public = self._public_answer(text)
+        if public is not None:
+            if not self.store.save_exchange(session, text, public, clock(), "help"):
+                raise ValueError(CHAT_SESSION_ERROR)
+            return "", public
         budgets = {}
         if self.ollama:
             budgets = {
@@ -325,7 +349,7 @@ class DocumentationHelp:
         except (ValueError, TypeError):
             raise ValueError(ROUTE_ERROR) from None
 
-    def answer(self, questions):
+    def answer(self, questions, *, require_all=False):
         try:
             if not self.path.is_file():
                 return UNAVAILABLE
@@ -371,6 +395,10 @@ class DocumentationHelp:
                     dict.fromkeys(question for question, group in fallback.items() if group)
                 )
             passages.update(fallback)
+            if require_all and any(question not in answers for question in questions):
+                return (
+                    UNAVAILABLE if any(group is None for group in passages.values()) else NO_ANSWER
+                )
             return self._format_answers(questions, passages, answers)
         except (ValueError, TypeError, OSError, sqlite3.Error):
             return UNAVAILABLE

@@ -199,9 +199,7 @@ def test_comparison_accepts_the_readme_answer_about_goal_history():
 def test_comparison_ignores_formatting_changes_in_readme_answers():
     root = Path(__file__).resolve().parents[1]
     documents = read_documentation(root)
-    documents["README.md"] = documents["README.md"].replace(
-        "**DeepSeek V4.1 Flash**", "`DeepSeek V4.1 Flash`"
-    )
+    documents["README.md"] = documents["README.md"].replace("Qwen3 4B", "`Qwen3 4B`")
     validate_questions(documents)
 
     answer = {
@@ -209,8 +207,8 @@ def test_comparison_ignores_formatting_changes_in_readme_answers():
         "first_line": 1,
         "last_line": 2,
         "text": (
-            "После изменения **ключа** перезапустите FitAgent.\n\n"
-            "По умолчанию FitAgent использует `DeepSeek V4.1 Flash`."
+            "`OPENCODE_API_KEY` **нужен для необязательных команд**.\n\n"
+            "`Qwen3 4B` обрабатывает чат."
         ),
         "vector": (1.0, 0.0),
     }
@@ -352,14 +350,22 @@ def test_cli_checks_index_destination_before_requests():
         with patch("fitagent.cli.load_dotenv"), patch("fitagent.rag_cli.embed_texts") as request:
             for path, message in cases:
                 errors = io.StringIO()
-                env = {"FITAGENT_DATA_DIR": str(path), "OPENCODE_API_KEY": "test-secret"}
+                env = {
+                    "FITAGENT_DATA_DIR": str(path),
+                    "FITAGENT_MODEL_PROVIDER": "go",
+                    "OPENCODE_API_KEY": "test-secret",
+                }
                 with patch.dict(os.environ, env, clear=True), redirect_stderr(errors):
                     with unittest.TestCase().assertRaises(SystemExit) as failure:
                         main(["rag-index", "--strategy", "fixed"])
                 assert failure.exception.code == 1
                 assert message in errors.getvalue()
             errors = io.StringIO()
-            env = {"FITAGENT_DATA_DIR": str(wrong_schema), "OPENCODE_API_KEY": "test-secret"}
+            env = {
+                "FITAGENT_DATA_DIR": str(wrong_schema),
+                "FITAGENT_MODEL_PROVIDER": "go",
+                "OPENCODE_API_KEY": "test-secret",
+            }
             with patch.dict(os.environ, env, clear=True), redirect_stderr(errors):
                 with unittest.TestCase().assertRaises(SystemExit) as failure:
                     main(["rag-compare"])
@@ -393,7 +399,11 @@ def test_cli_builds_compares_and_preserves_indexes_on_api_and_sqlite_failures():
         TemporaryDirectory() as directory,
         patch.dict(
             os.environ,
-            {"FITAGENT_DATA_DIR": directory, "OPENCODE_API_KEY": "test-secret"},
+            {
+                "FITAGENT_DATA_DIR": directory,
+                "FITAGENT_MODEL_PROVIDER": "go",
+                "OPENCODE_API_KEY": "test-secret",
+            },
             clear=True,
         ),
         patch("fitagent.cli.load_dotenv"),

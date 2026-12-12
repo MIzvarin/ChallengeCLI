@@ -75,7 +75,6 @@ DECISION_SCHEMA = object_schema(
         "support": {"type": "string", "enum": ["evidence", "passage", "none"]},
     }
 )
-RUSSIAN = re.compile(r"[А-Яа-яЁё]")
 
 
 def _array(items, *, minimum=0, maximum):
@@ -139,7 +138,7 @@ def _grounded_answers(ask, passages_by_question):
             if row is None or row["source"] != claim["source"]:
                 continue
             evidence = _claim_evidence(row, claim)
-            if not evidence or not RUSSIAN.search(text):
+            if not evidence or not text:
                 continue
             claim_id = str(len(candidates) + 1)
             chunks[claim_id] = row

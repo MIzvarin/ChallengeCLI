@@ -8,6 +8,7 @@ CURRENT_WEIGHT_RULE = (
     "profile.weight актуален при любой дате. Уточняй вес, только если значение отсутствует."
 )
 PROFILE_SEX_OPTIONS = ("мужской", "женский")
+GOAL_MAX_LENGTH = 4000
 SEX_ALIASES = {
     **dict.fromkeys(("мужской", "мужчина", "муж", "м"), "мужской"),
     **dict.fromkeys(("женский", "женщина", "жен", "ж"), "женский"),
@@ -100,8 +101,8 @@ def validate_profile(height, weight, sex, birth_date, goal, target, now=None, ag
     birth_date = validate_birth_date(birth_date, now.date() if now else None)
     if not sex.strip() or len(sex) > 100:
         raise ValueError("Укажите пол (до 100 символов).")
-    if not goal.strip() or len(goal) > 4000:
-        raise ValueError("Опишите цель (до 4000 символов).")
+    if not goal.strip() or len(goal) > GOAL_MAX_LENGTH:
+        raise ValueError(f"Опишите цель (до {GOAL_MAX_LENGTH} символов).")
     target = (
         profile_number(target, "Целевой вес")
         if target is not None and str(target).strip()

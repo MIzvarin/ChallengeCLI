@@ -19,6 +19,7 @@ from fitagent.loader import ResponseLoader
 from fitagent.logs import LogsPanel
 from fitagent.onboarding import validate_wake_time
 from fitagent.plan_mcp import request_plan
+from fitagent.public_help import LOCAL_MODE
 from fitagent.token_chart import TokensScreen
 from fitagent.training import ACCEPT as ACCEPT_TRAINING
 
@@ -50,6 +51,7 @@ class FitAgentApp(App):
     #workspace.logs-open #chat { min-height: 3; margin: 0; }
     #workspace.logs-open #question { margin-top: 0; }
     #status { height: 1; color: #8a8a8a; }
+    #model-mode { height: 1; color: #b6b6b6; }
     Input { height: 3; border: none; border-left: wide #242424; padding: 1;
             background: #1c1c1c; color: #dedede; }
     Input:focus { border: none; border-left: wide #a0a0a0; background: #222222; }
@@ -101,6 +103,8 @@ class FitAgentApp(App):
             yield RichLog(id="chat", min_width=1, wrap=True, markup=False)
             yield LogsPanel(self.service.store, id="logs-panel")
             yield ResponseLoader(id="response-loader")
+            guide = self.service.documentation_help
+            yield Static(guide.mode if guide else LOCAL_MODE, id="model-mode", markup=False)
             yield Static(
                 COMMAND_HINT,
                 id="status",
@@ -385,8 +389,9 @@ class FitAgentApp(App):
                 "/clear — без подтверждения удаляет профиль, цели, переписку, память, сводки и логи, "
                 "начинает новую сессию. API-ключ остаётся.\n"
                 "После отказа обновлять профиль напомним через сутки. "
-                "Профиль и переписка передаются API Go. Для памяти и отдельной проверки безопасности "
-                "используется DeepSeek Flash. Условия обработки данных: opencode.ai/docs/go/#privacy. "
+                "Профиль, переписка и проверки безопасности обрабатываются на устройстве через Ollama. "
+                "При сбое локальной справки Go может ответить только на разрешённый публичный вопрос. "
+                "Для принудительного офлайн-режима задайте FITAGENT_OFFLINE=1 перед запуском. "
                 "Ответы не заменяют врача."
             )
         elif text in {"/plan", "/training"} or text.startswith(("/plan ", "/training ")):
@@ -455,6 +460,8 @@ class FitAgentApp(App):
         finally:
             loader.stop()
             self.query_one("#logs-panel", LogsPanel).refresh_logs()
+            guide = self.service.documentation_help
+            self.query_one("#model-mode", Static).update(guide.mode if guide else LOCAL_MODE)
             status.update(COMMAND_HINT)
             self.busy = False
             field.disabled = False

@@ -1,6 +1,7 @@
 """Direct OpenCode Go transports for chat and strict structured responses."""
 
 import json
+import os
 from uuid import uuid4
 
 import httpx
@@ -11,6 +12,15 @@ from fitagent.tokens import api_usage
 MEMORY_URL = "https://opencode.ai/inference/go/openai/v1/responses"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 MEMORY_OUTPUT_LIMIT = 8192
+GO_CHAT_URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
+
+
+def offline_mode():
+    return os.environ.get("FITAGENT_OFFLINE", "").strip().casefold() in {"1", "true", "yes"}
+
+
+class CloudConnectionError(ValueError):
+    """The public cloud fallback could not establish a connection."""
 
 
 class ModelClient:
@@ -108,7 +118,8 @@ class ModelClient:
         request = {"purpose": purpose, "request_id": str(uuid4())}
         self.audit("api_request", {**request, "model": model, "output_limit": output_limit})
         try:
-            with httpx.Client(timeout=httpx.Timeout(180, connect=15)) as client:
+            connect = 3 if purpose.startswith("public_help_") else 15
+            with httpx.Client(timeout=httpx.Timeout(180, connect=connect)) as client:
                 response = client.post(
                     url,
                     headers={
@@ -132,6 +143,10 @@ class ModelClient:
             return data
         except (httpx.HTTPError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
             self.audit("api_error", {**request, "type": type(exc).__name__})
+            if purpose.startswith("public_help_") and isinstance(
+                exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError)
+            ):
+                raise CloudConnectionError("Нет подключения к облачной справке.") from None
             if purpose.startswith("safety_"):
                 reason = "response_protocol"
                 if isinstance(exc, httpx.TimeoutException):

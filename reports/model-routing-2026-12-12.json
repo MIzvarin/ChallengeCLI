@@ -1,0 +1,427 @@
+{
+  "run_date": "2026-12-12",
+  "harness": "scripts/check_routing.py",
+  "online": {
+    "summary": {
+      "cloud_requests": 3,
+      "local_only_requests": 17,
+      "cloud_answers": 3,
+      "local_answers": 17,
+      "unanswered_or_error": 0,
+      "private_input_bytes": 1737,
+      "private_ollama_bytes": 325480,
+      "local_bytes": 565207,
+      "cloud_bytes": 87834,
+      "cloud_calls": 6,
+      "embedding_input_tokens": 359,
+      "rerank_input_tokens": 27040,
+      "llm_input_tokens": 92474,
+      "llm_output_tokens": 8959,
+      "llm_calls_missing_usage": 0
+    },
+    "by_category": {
+      "simple": {
+        "local_answers": 7,
+        "cloud_answers": 1
+      },
+      "complex": {
+        "local_answers": 1,
+        "cloud_answers": 1
+      },
+      "long_context": {
+        "local_answers": 1,
+        "cloud_answers": 0
+      },
+      "injected_validation_failure": {
+        "local_answers": 0,
+        "cloud_answers": 1
+      },
+      "private_help": {
+        "local_answers": 4,
+        "cloud_answers": 0
+      },
+      "private_chat": {
+        "local_answers": 4,
+        "cloud_answers": 0
+      }
+    },
+    "cases": [
+      {
+        "case": 1,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 4235,
+        "llm_input_tokens": 610,
+        "llm_output_tokens": 70,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 2,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": true,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 31185,
+        "cloud_calls": 2,
+        "cloud_bytes": 22922,
+        "llm_input_tokens": 7478,
+        "llm_output_tokens": 1332,
+        "llm_calls_missing_usage": 0,
+        "embedding_input_tokens": 9,
+        "rerank_input_tokens": 1978
+      },
+      {
+        "case": 3,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 3966,
+        "llm_input_tokens": 568,
+        "llm_output_tokens": 53,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 4,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 26501,
+        "llm_input_tokens": 2663,
+        "llm_output_tokens": 563,
+        "llm_calls_missing_usage": 0,
+        "embedding_input_tokens": 13,
+        "rerank_input_tokens": 2155
+      },
+      {
+        "case": 5,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 4323,
+        "llm_input_tokens": 623,
+        "llm_output_tokens": 89,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 6,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 18305,
+        "embedding_input_tokens": 14,
+        "rerank_input_tokens": 1909,
+        "llm_input_tokens": 1462,
+        "llm_output_tokens": 93,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 7,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 15695,
+        "embedding_input_tokens": 13,
+        "rerank_input_tokens": 1961,
+        "llm_input_tokens": 1077,
+        "llm_output_tokens": 80,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 8,
+        "category": "simple",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 4231,
+        "llm_input_tokens": 595,
+        "llm_output_tokens": 57,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 9,
+        "category": "complex",
+        "outcome": "answered",
+        "answer_from_cloud": true,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 46880,
+        "cloud_calls": 2,
+        "cloud_bytes": 31896,
+        "embedding_input_tokens": 22,
+        "rerank_input_tokens": 3939,
+        "llm_input_tokens": 10353,
+        "llm_output_tokens": 1544,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 10,
+        "category": "complex",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 26807,
+        "embedding_input_tokens": 12,
+        "rerank_input_tokens": 2618,
+        "llm_input_tokens": 2072,
+        "llm_output_tokens": 179,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 11,
+        "category": "long_context",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 35059,
+        "llm_input_tokens": 3896,
+        "llm_output_tokens": 722,
+        "llm_calls_missing_usage": 0,
+        "embedding_input_tokens": 13,
+        "rerank_input_tokens": 2155
+      },
+      {
+        "case": 12,
+        "category": "injected_validation_failure",
+        "outcome": "answered",
+        "answer_from_cloud": true,
+        "private_input_bytes": 0,
+        "private_ollama_bytes": 0,
+        "local_bytes": 22540,
+        "cloud_calls": 2,
+        "cloud_bytes": 33016,
+        "embedding_input_tokens": 14,
+        "rerank_input_tokens": 1909,
+        "llm_input_tokens": 7838,
+        "llm_output_tokens": 569,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 13,
+        "category": "private_help",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 150,
+        "private_ollama_bytes": 16280,
+        "local_bytes": 16280,
+        "embedding_input_tokens": 32,
+        "rerank_input_tokens": 1771,
+        "llm_input_tokens": 1266,
+        "llm_output_tokens": 250,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 14,
+        "category": "private_help",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 128,
+        "private_ollama_bytes": 21017,
+        "local_bytes": 21017,
+        "embedding_input_tokens": 27,
+        "rerank_input_tokens": 2252,
+        "llm_input_tokens": 1636,
+        "llm_output_tokens": 230,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 15,
+        "category": "private_help",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 153,
+        "private_ollama_bytes": 24817,
+        "local_bytes": 24817,
+        "embedding_input_tokens": 29,
+        "rerank_input_tokens": 2170,
+        "llm_input_tokens": 2440,
+        "llm_output_tokens": 257,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 16,
+        "category": "private_help",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 845,
+        "private_ollama_bytes": 19925,
+        "local_bytes": 19925,
+        "embedding_input_tokens": 161,
+        "rerank_input_tokens": 2223,
+        "llm_input_tokens": 1765,
+        "llm_output_tokens": 245,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 17,
+        "category": "private_chat",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 63,
+        "private_ollama_bytes": 61138,
+        "local_bytes": 61138,
+        "llm_input_tokens": 11610,
+        "llm_output_tokens": 763,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 18,
+        "category": "private_chat",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 104,
+        "private_ollama_bytes": 60583,
+        "local_bytes": 60583,
+        "llm_input_tokens": 11479,
+        "llm_output_tokens": 617,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 19,
+        "category": "private_chat",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 128,
+        "private_ollama_bytes": 60784,
+        "local_bytes": 60784,
+        "llm_input_tokens": 11483,
+        "llm_output_tokens": 598,
+        "llm_calls_missing_usage": 0
+      },
+      {
+        "case": 20,
+        "category": "private_chat",
+        "outcome": "answered",
+        "answer_from_cloud": false,
+        "private_input_bytes": 166,
+        "private_ollama_bytes": 60936,
+        "local_bytes": 60936,
+        "llm_input_tokens": 11560,
+        "llm_output_tokens": 648,
+        "llm_calls_missing_usage": 0
+      }
+    ]
+  },
+  "offline": {
+    "method": "External outbound TCP connections blocked in the test processes; real Ollama loopback allowed",
+    "system_profile_result": "sandbox-exec: sandbox_apply: Operation not permitted",
+    "fitness_chat": {
+      "external_connections_blocked": 1,
+      "local_answer": true,
+      "visible_mode": "Офлайн · локальный режим"
+    },
+    "tui": {
+      "external_connection_attempts_blocked": 1,
+      "local_documentation_answer_visible": true,
+      "mode_visible": "Офлайн · локальный режим"
+    }
+  },
+  "all_cloud_estimate_usd_no_cache": {
+    "off_peak": "0.02038577",
+    "peak": "0.03963227",
+    "rates_per_million_usd": {
+      "deepseek-v4.1-flash": {
+        "text": {
+          "input": {
+            "price": 0.15,
+            "cache": {
+              "read": 0.003
+            }
+          },
+          "output": {
+            "price": 0.6
+          }
+        },
+        "multipliers": [
+          {
+            "when": {
+              "utc_days": {
+                "in": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri"
+                ]
+              },
+              "any": [
+                {
+                  "all": [
+                    {
+                      "utc_hours": {
+                        "gte": "01:00"
+                      }
+                    },
+                    {
+                      "utc_hours": {
+                        "lt": "04:00"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "utc_hours": {
+                        "gte": "06:00"
+                      }
+                    },
+                    {
+                      "utc_hours": {
+                        "lt": "10:00"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "factor": 2
+          }
+        ]
+      },
+      "jev-1.14": {
+        "text": {
+          "input": {
+            "price": 0.042
+          },
+          "output": {
+            "price": 0
+          }
+        }
+      },
+      "qwen3-embedding-8b": {
+        "text": {
+          "input": {
+            "price": 0.01
+          },
+          "output": {
+            "price": 0
+          }
+        }
+      }
+    },
+    "source": "https://opencode.ai/inference/go/v1/models",
+    "method": "Reprice all measured operations, including retrieval, verification and observed fallback attempts. Measured local tokens serve as a proxy for cloud tokenization."
+  },
+  "measurements": {
+    "wire_bytes": "HTTP POST body bytes; local bodies include prompts, schemas, context and repeated checks",
+    "private_input_bytes": "UTF-8 bytes of the synthetic private messages",
+    "injected_validation_failure_case": 12
+  }
+}

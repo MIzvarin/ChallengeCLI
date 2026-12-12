@@ -18,6 +18,7 @@ from fitagent.domain import (
     validate_profile,
 )
 from fitagent.goal_workflow import GoalWorkflow
+from fitagent.local_model import SAFETY_SUMMARY_PURPOSE
 from fitagent.meal_plan import plan_from_context
 from fitagent.memory import CONTEXT_RULES, FactMemory
 from fitagent.memory_schema import reported_order
@@ -49,7 +50,7 @@ class FitnessService:
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.memory = FactMemory(store, client, self.clock)
         self.topics = TopicRouter(store, self.clock)
-        self.safety = SafetyGuard(store, client, lambda: self.clock())
+        self.safety = SafetyGuard(store, client, lambda: self.clock(), compact=self.compact)
         self.workflow = GoalWorkflow(self)
         self.actions = ChatActions(self)
         self.onboarding = ChatOnboarding(self)
@@ -237,11 +238,16 @@ class FitnessService:
             self.audit(prefix + "_cache_hit", {"key": key[:12]})
             return cached
         self.audit(prefix + "_started", {"source_upper_estimate": token_bound(source)})
+        short = purpose == SAFETY_SUMMARY_PURPOSE
+        chunk_limit = 10_000 if short else 60_000
+        output_limit = 1024 if short else SUMMARY_LIMIT
+        summary_chars = 700 if short else 5000
+        summary_bytes = 2800 if short else SUMMARY_LIMIT
         # Split at Unicode character boundaries; byte budgets are deliberately conservative.
         chunks, current, size = [], [], 0
         for character in source:
             width = token_bound(character)
-            if size + width > 60_000:
+            if size + width > chunk_limit:
                 chunks.append("".join(current))
                 current, size = [], 0
             current.append(character)
@@ -256,12 +262,12 @@ class FitnessService:
                 "Обнови предыдущую сводку следующей порцией. Сохрани даты, изменения целей, "
                 "измерения, ограничения, предпочтения и незавершённые вопросы. Различай "
                 "факты пользователя и советы ассистента. Не выдумывай пропущенное. "
-                "Результат — краткая сводка не более 5000 русских символов.\n"
+                f"Результат — краткая сводка не более {summary_chars} русских символов.\n"
                 f"ПРЕДЫДУЩАЯ СВОДКА:\n{summary}\nПОРЦИЯ ИСТОРИИ:\n{chunk}",
                 purpose,
-                output=SUMMARY_LIMIT,
+                output=output_limit,
             )
-            if token_bound(summary) > SUMMARY_LIMIT:
+            if token_bound(summary) > summary_bytes:
                 raise ValueError("Сводка превысила бюджет; история сохранена, повторите запрос.")
         self.store.cache_put(key, summary, self.clock())
         self.audit(
@@ -279,10 +285,10 @@ class FitnessService:
         records = self.store.history(since)
         return self.compact(records, system)
 
-    def compact(self, records, system):
+    def compact(self, records, system, *, limit=HISTORY_LIMIT, purpose="summarization"):
         records = list(records)
         history = "\n".join(records)
-        if token_bound(history) <= HISTORY_LIMIT:
+        if token_bound(history) <= limit:
             self.audit(
                 "history_verbatim",
                 {"records": len(records), "utf8_upper_estimate": token_bound(history)},
@@ -290,13 +296,13 @@ class FitnessService:
             return history
         # Keep recent complete records verbatim; summarize the rest without truncation.
         tail, size = [], 0
-        while records and size + token_bound(records[-1]) + 1 <= 12_000:
+        tail_limit = min(12_000, limit // 3)
+        while records and size + token_bound(records[-1]) + 1 <= tail_limit:
             record = records.pop()
             tail.insert(0, record)
             size += token_bound(record) + 1
-        compacted = (
-            "СВОДКА:\n" + self.summarize("\n".join(records), system) + "\n" + "\n".join(tail)
-        )
+        summary = self.summarize("\n".join(records), system, purpose=purpose)
+        compacted = "СВОДКА:\n" + summary + "\n" + "\n".join(tail)
         self.audit(
             "history_compacted",
             {
@@ -530,7 +536,7 @@ class FitnessService:
                 self.nutrition.prepare(
                     nutrition_payload,
                     response,
-                    catalog_terms_only=nutrition_request["goal_related"],
+                    catalog_terms_only=True,
                 )
                 if nutrition_request["action"] == "shop"
                 and not self.pending_nutrition_changes(memory)

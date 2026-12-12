@@ -99,6 +99,7 @@ def test_personal_tools_extra_fields_and_invalid_quantities_never_reach_network(
     for query in (
         "",
         "гречка для 30 лет",
+        "гречка диабет",
         "https://evil.test",
         "user@example.test",
         "гречка\nPRIVATE",

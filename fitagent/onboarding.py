@@ -4,6 +4,7 @@ import json
 import re
 
 from fitagent.domain import (
+    GOAL_MAX_LENGTH,
     bmi_warning,
     canonical_sex,
     profile_number,
@@ -23,7 +24,10 @@ QUESTIONS = (
     ("height", "Какой у вас рост в сантиметрах? Например: 180."),
     ("weight", "Какой у вас текущий вес в килограммах? Например: 80.5."),
     ("sex", "Выберите пол для оценки параметров питания и тренировок."),
-    ("goal", "Какова ваша цель? Опишите желаемый результат и срок, если он есть."),
+    (
+        "goal",
+        f"Какова ваша цель? Опишите желаемый результат и срок, если он есть (до {GOAL_MAX_LENGTH} символов).",
+    ),
     ("target", "Какой целевой вес в килограммах? Если он не задан, напишите «нет»."),
     (
         "allergies",
@@ -127,7 +131,7 @@ class ChatOnboarding:
             self.write_state(state, session=session)
             return (
                 "Давайте заполним профиль и короткий опрос в чате — по одному вопросу. "
-                "Сведения хранятся локально; для ответов и проверки безопасности передаются API Go. "
+                "Сведения хранятся на устройстве. Ответы и проверки выполняет локальная модель Ollama. "
                 "Неизвестные дозировки не додумываем. Ответы не заменяют врача.\n\n"
                 + self.prompt(state)
             )
@@ -136,10 +140,10 @@ class ChatOnboarding:
     def validate_answer(self, name, text):
         if name == "wake_time":
             return validate_wake_time(text)
-        if not text or len(text) > (4000 if name == "goal" else 500):
-            raise ValueError(
-                "Введите непустой ответ: до 4000 символов для цели, до 500 для остальных полей."
-            )
+        if name == "goal" and (not text or len(text) > GOAL_MAX_LENGTH):
+            raise ValueError(f"Опишите цель (до {GOAL_MAX_LENGTH} символов).")
+        if name != "goal" and (not text or len(text) > 500):
+            raise ValueError("Введите непустой ответ длиной до 500 символов.")
         if name == "birth_date":
             return validate_birth_date(text, self.service.clock().date())
         if name in {"height", "weight", "target"}:
@@ -167,6 +171,11 @@ class ChatOnboarding:
         if state is None:
             return False
         field = self.next_field(state)
+        label, separator, value = text.partition(":")
+        if separator and FIELD_NAMES.get(label.strip().casefold()) == "goal":
+            return len(value.strip()) > GOAL_MAX_LENGTH
+        if field == "goal" and len(text) > GOAL_MAX_LENGTH:
+            return True
         if field in FACT_FIELDS:
             return text.casefold() == "нет"
         if field in FORMATTED_FIELDS:

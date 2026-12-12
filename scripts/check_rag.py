@@ -1,4 +1,4 @@
-"""Exercise FitAgent's chat help with the current documentation index and live APIs."""
+"""Exercise FitAgent's chat help with the current local Ollama index and models."""
 
 import argparse
 import json
@@ -18,14 +18,12 @@ from fitagent.cli import build_service
 from fitagent.documentation_help import NO_ANSWER, UNAVAILABLE
 from fitagent.memory_schema import unique_object, validate_shape
 from fitagent.rag_chunks import corpus_digest, read_documentation
-from fitagent.rag_embeddings import embedding_settings
 from fitagent.rag_ollama import (
     ANSWER_CONTEXT,
     FORMAT_ERROR,
     OLLAMA_EMBEDDINGS,
     OUTPUT_LIMIT,
     ollama_index_path,
-    use_ollama_help,
 )
 from fitagent.rag_storage import load_markdown_index
 from fitagent.storage import Storage
@@ -33,10 +31,13 @@ from fitagent.storage import Storage
 QUESTIONS = (
     ("Как открыть профиль только для просмотра?", "`/profile` или Ctrl+P"),
     ("Как выйти из согласования тренировок, если я передумал?", "`/training выход`"),
-    ("Как изменить API-ключ в FitAgent?", "`OPENCODE_API_KEY` в `.env` и перезапуск"),
+    (
+        "Для чего нужен API-ключ в FitAgent?",
+        "Для необязательных команд с публичной документацией через Go",
+    ),
     (
         "Какая модель используется по умолчанию для обычных ответов?",
-        "DeepSeek V4.1 Flash",
+        "Qwen3 4B в Ollama",
     ),
     ("Что показывает график `/tokens` по оси Y?", "Сумма входных и выходных токенов"),
     ("Сохраняется ли API-ключ после команды `/clear`?", "Да"),
@@ -233,7 +234,7 @@ def benchmark(guide, chunks, *, json_mode=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Проверка справки FitAgent")
+    parser = argparse.ArgumentParser(description="Проверка локальной справки FitAgent через Ollama")
     parser.add_argument(
         "--benchmark", action="store_true", help="Десять независимых вопросов, JSONL"
     )
@@ -249,18 +250,18 @@ def main(argv=None):
         load_dotenv(root / ".env")
         load_dotenv(Path.home() / ".config" / "fitagent" / ".env")
         directory = os.environ.get("FITAGENT_DATA_DIR") or "~/.local/share/fitagent"
-        local = use_ollama_help()
-        if (args.wider or args.json_mode) and not (local and args.benchmark):
-            parser.error("--wider и --json-mode доступны для локального прогона --benchmark.")
+        if (args.wider or args.json_mode) and not args.benchmark:
+            parser.error("--wider и --json-mode доступны для прогона --benchmark.")
         data = Path(directory).expanduser()
-        path = ollama_index_path(data) if local else data / "rag.sqlite3"
-        endpoint, model, _ = OLLAMA_EMBEDDINGS if local else embedding_settings()
+        path = ollama_index_path(data)
+        endpoint, model, _ = OLLAMA_EMBEDDINGS
         rows, _ = load_markdown_index(
             path, endpoint, model, corpus_digest(read_documentation(root))
         )
         with TemporaryDirectory() as isolated:
             service = build_service(Storage(isolated))
             guide = service.documentation_help
+            guide.public_fallback = None
             guide.path = path
             chunks = {row["id"]: row for row in rows}
             if args.benchmark:

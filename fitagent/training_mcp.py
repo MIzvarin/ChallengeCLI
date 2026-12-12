@@ -7,7 +7,7 @@ from time import monotonic
 from fitagent import training
 from fitagent.memory_schema import object_schema, string_schema
 from fitagent.plan_mcp import request_tool, serve_tools
-from fitagent.safety_schema import SAFETY_ERROR
+from fitagent.safety_schema import SAFETY_CONTEXT_ERROR, SAFETY_ERROR
 
 REQUIREMENTS = {**string_schema(2000), "minLength": 1}
 DRAFT_ID = {**string_schema(32), "pattern": "^[0-9a-f]{32}$"}
@@ -69,6 +69,7 @@ def run_tool(service, name, arguments):
             training.HISTORY_ERROR,
             training.NOT_READY,
             SAFETY_ERROR,
+            SAFETY_CONTEXT_ERROR,
         ) or reason.startswith(
             (
                 "Не могу выполнить эту просьбу.\nПричина:",

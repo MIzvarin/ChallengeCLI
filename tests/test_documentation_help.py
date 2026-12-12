@@ -245,7 +245,10 @@ def mock_retrieval(status=200, vector=(1.0, 0.0), *, decisions=None, score=None,
 def test_tui_answers_during_onboarding_and_restores_help_history():
     async def flow(directory):
         store, client, _ = fixture(directory)
-        with patch("fitagent.cli.ModelClient", return_value=client):
+        with (
+            patch("fitagent.cli.LocalModelClient", return_value=client),
+            patch("fitagent.cli.OllamaHelp", return_value=None),
+        ):
             service = build_service(store)
         assert isinstance(service.documentation_help, DocumentationHelp)
         root = source_project(directory)
@@ -782,7 +785,7 @@ def test_no_answer_and_embedding_failure_have_distinct_messages():
         for unsupported in (
             reply(None, ""),
             reply("Выжмите кнопку X.", "Цитата выдумана"),
-            reply("Open the profile with /profile."),
+            reply("   "),
             {"answers": [[{**reply()["answers"][0][0], "source": "not-a-source.md"}]]},
             {"answers": [[{**reply()["answers"][0][0], "chunk_id": "not-a-chunk"}]]},
         ):
@@ -825,6 +828,23 @@ def test_quote_is_verbatim_in_the_indicated_chunk():
         with mock_retrieval():
             assert service.chat(PROFILE_QUESTION) == NO_ANSWER
         assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_answer"]
+
+
+def test_cloud_help_verifies_and_displays_a_numeric_answer():
+    question = "Сколько измерений веса показывает `/progress`?"
+    quote = "`/progress` показывает последние 30 измерений веса."
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        readme = guide.root / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + f"\n{quote}\n", encoding="utf-8")
+        write_index(guide.path, guide.root)
+        calls = mock_models(client, route(question), reply("30", quote))
+        with mock_retrieval():
+            result = service.chat(question)
+    assert_cited_answer(result, text="30", evidence=quote)
+    assert calls[-1][0] == "help_verify"
+    assert calls[-1][1]["claims"][0]["text"] == "30"
 
 
 def test_quote_line_range_recovers_literal_text_before_semantic_verification():

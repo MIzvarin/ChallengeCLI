@@ -98,7 +98,7 @@ def _bm25_score(counts, weights, length_factor):
     )
 
 
-def help_passages(rows, questions, vectors):
+def help_passages(rows, questions, vectors=None, *, lexical_limit=3):
     eligible = [
         row
         for row in rows
@@ -119,16 +119,21 @@ def help_passages(rows, questions, vectors):
         for term, frequency in document_frequencies.items()
     }
     passages = []
-    for question, vector in zip(questions, vectors):
+    for question, vector in zip(
+        questions, vectors if vectors is not None else (None,) * len(questions)
+    ):
         keywords = set(_terms(question)) - {"fitagent"}
         weights = {term: term_weights[term] for term in keywords & term_weights.keys()}
         ranked = (
             (_bm25_score(counts, weights, factor), row)
             for (row, counts), factor in zip(indexed, length_factors)
         )
-        lexical = heapq.nlargest(3, (item for item in ranked if item[0] > 0), key=lambda x: x[0])
+        lexical = heapq.nlargest(
+            lexical_limit, (item for item in ranked if item[0] > 0), key=lambda x: x[0]
+        )
         unique = {}
-        for row in top_chunks(eligible, vector) + [row for _, row in lexical]:
+        dense = top_chunks(eligible, vector) if vector is not None else []
+        for row in dense + [row for _, row in lexical]:
             unique.setdefault(row["text"], row)
         passages.append(list(unique.values()))
     return passages

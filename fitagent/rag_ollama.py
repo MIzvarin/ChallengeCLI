@@ -3,18 +3,16 @@
 import json
 import os
 from pathlib import Path
-from uuid import uuid4
-
-import httpx
 
 from fitagent.domain import token_bound
+from fitagent.local_model import LOCAL_CONTEXT_LIMIT, OLLAMA_URL, ollama_chat
+from fitagent.local_model import OLLAMA_MODEL as OLLAMA_MODEL
 from fitagent.memory_schema import unique_object, validate_shape
+from fitagent.provider import offline_mode
 from fitagent.rag_rerank import ranked_passages, rerank_scores
-from fitagent.tokens import token_count
+from fitagent.safety_schema import SafetyValidationError
 
-OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_EMBEDDINGS = (f"{OLLAMA_URL}/v1/embeddings", "qwen3-embedding:0.6b", "")
-OLLAMA_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 OLLAMA_RERANK = "tev1:0.8b-q8_0"
 ANSWER_CONTEXT = 8192
 ROUTING_CONTEXT = 16384
@@ -26,7 +24,9 @@ CORRECTION = " Предыдущий ответ не прошёл проверк�
 
 
 def use_ollama_help():
-    return os.environ.get("FITAGENT_MODEL_PROVIDER", "").strip().casefold() == "ollama"
+    return (
+        offline_mode() or os.environ.get("FITAGENT_MODEL_PROVIDER", "").strip().casefold() != "go"
+    )
 
 
 def ollama_index_path(directory):
@@ -46,7 +46,16 @@ def _payload_budget(prompt, context):
 
 def routing_history_budget(prompt, message):
     question_bytes = token_bound(json.dumps({"message": message}, ensure_ascii=False))
-    return min(6000, _payload_budget(prompt + CORRECTION, ROUTING_CONTEXT) - question_bytes - 2)
+    context = routing_context(prompt, message)
+    return min(6000, _payload_budget(prompt + CORRECTION, context) - question_bytes - 2)
+
+
+def routing_context(prompt, message):
+    minimal = {"message": message, "history": []}
+    for context in (ROUTING_CONTEXT, 32_768):
+        if prompt_fits(prompt + CORRECTION, minimal, context):
+            return context
+    return LOCAL_CONTEXT_LIMIT
 
 
 class OllamaHelp:
@@ -72,9 +81,10 @@ class OllamaHelp:
         return ranked_passages(passages, scores, threshold=0.0)
 
     def structured(self, prompt, payload, schema, purpose, *, validate=None):
-        context = (
-            ROUTING_CONTEXT if purpose in ("help_route", "help_history_summary") else ANSWER_CONTEXT
-        )
+        if purpose == "help_route":
+            context = routing_context(prompt, payload["message"])
+        else:
+            context = ROUTING_CONTEXT if purpose == "help_history_summary" else ANSWER_CONTEXT
         for attempt in range(2):
             instruction = prompt + CORRECTION if attempt else prompt
             if not prompt_fits(instruction, payload, context):
@@ -96,57 +106,22 @@ class OllamaHelp:
         raise ValueError(FORMAT_ERROR)
 
     def _chat(self, prompt, payload, schema, purpose, context):
-        request = {"purpose": purpose, "request_id": str(uuid4()), "model": OLLAMA_MODEL}
-        self.audit("api_request", {**request, "output_limit": OUTPUT_LIMIT})
-        body = {
-            "model": OLLAMA_MODEL,
-            "messages": [
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-            ],
-            "format": schema,
-            "stream": False,
-            "think": False,
-            "truncate": False,
-            "shift": False,
-            "options": {
-                "num_ctx": context,
-                "num_predict": OUTPUT_LIMIT,
-                "temperature": 0,
-                "seed": 42,
-            },
-        }
         try:
-            with httpx.Client(timeout=httpx.Timeout(120, connect=5), trust_env=False) as http:
-                response = http.post(f"{OLLAMA_URL}/api/chat", json=body)
-                response.raise_for_status()
-            data = response.json(object_pairs_hook=unique_object)
-            if type(data) is not dict:
-                raise ValueError
-        except httpx.HTTPStatusError as exc:
-            self.audit("api_error", {**request, "status": exc.response.status_code})
+            return ollama_chat(
+                [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+                schema,
+                purpose,
+                self.audit,
+                context=context,
+                output_limit=OUTPUT_LIMIT,
+            )
+        except SafetyValidationError as exc:
+            reason = exc.diagnostics["reason"]
+            if reason == "context_limit":
+                raise ValueError("Вопрос и фрагменты не помещаются в локальный контекст.") from None
+            if reason in {"output_limit", "response_incomplete", "response_empty"}:
+                return None
             raise ValueError(OLLAMA_ERROR) from None
-        except (httpx.HTTPError, ValueError) as exc:
-            self.audit("api_error", {**request, "type": type(exc).__name__})
-            raise ValueError(OLLAMA_ERROR) from None
-        input_tokens = token_count(data.get("prompt_eval_count"))
-        output_tokens = token_count(data.get("eval_count"))
-        self.audit(
-            "api_usage",
-            {
-                **request,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "context": context,
-            },
-        )
-        if input_tokens is not None and input_tokens + OUTPUT_LIMIT > context:
-            raise ValueError("Вопрос и фрагменты не помещаются в локальный контекст.")
-        message = data.get("message")
-        if (
-            data.get("done") is True
-            and data.get("done_reason") == "stop"
-            and isinstance(message, dict)
-        ):
-            return message.get("content")
-        return None
