@@ -1,50 +1,40 @@
-"""Exercise FitAgent's chat help with the current local Ollama index and models."""
+"""Exercise FitAgent's cloud chat help against the Markdown index."""
 
 import argparse
 import json
-import os
 import re
 import sqlite3
 from collections import Counter
-from functools import partial
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from dotenv import load_dotenv
-
 from fitagent.documentation_help import NO_ANSWER, UNAVAILABLE
-from fitagent.maintenance import build_service
-from fitagent.memory_schema import unique_object, validate_shape
+from fitagent.maintenance import build_service, load_data_directory
 from fitagent.rag_chunks import corpus_digest, read_documentation
-from fitagent.rag_ollama import (
-    ANSWER_CONTEXT,
-    FORMAT_ERROR,
-    OLLAMA_EMBEDDINGS,
-    OUTPUT_LIMIT,
-    ollama_index_path,
-)
+from fitagent.rag_cli import index_path
+from fitagent.rag_embeddings import embedding_settings
 from fitagent.rag_storage import load_markdown_index
 from fitagent.storage import Storage
 
 QUESTIONS = (
-    ("Как открыть профиль только для просмотра?", "`/profile` или Ctrl+P"),
+    ("Как открыть профиль только для просмотра?", "`/profile`"),
     ("Как выйти из согласования тренировок, если я передумал?", "`/training выход`"),
     (
         "Для чего нужен API-ключ в FitAgent?",
-        "Для необязательных команд с публичной документацией через Go",
+        "Сервер обращается к моделям через OpenCode Go",
     ),
     (
         "Какая модель используется по умолчанию для обычных ответов?",
-        "Qwen3 4B в Ollama",
+        "DeepSeek V4.1 Flash через OpenCode Go",
     ),
-    ("Что показывает график `/tokens` по оси Y?", "Сумма входных и выходных токенов"),
+    ("Что показывает `/tokens`?", "Статистику расхода токенов"),
     ("Сохраняется ли API-ключ после команды `/clear`?", "Да"),
     ("Сколько измерений веса показывает `/progress`?", "Последние 30"),
     ("Чем открыть историю изменений факта №7?", "`/memory history 7`"),
     ("В каком формате FitAgent ждёт дату рождения при настройке профиля?", "`ГГГГ-ММ-ДД`"),
-    ("Как закрыть FitAgent, сохранив данные?", "`/exit` или Ctrl+Q"),
+    ("Как открыть архив завершённых целей?", "`/memory archive`"),
 )
 TRAPS = (
     "Как выгрузить график /tokens в Telegram?",
@@ -140,36 +130,17 @@ def run(service, chunks):
     )
 
 
-def _json_mode(backend, prompt, payload, schema, purpose, *, validate=None):
-    # Keep the same prompts and downstream checks, but request generic JSON once.
-    raw = backend._chat(prompt, payload, "json", purpose, ANSWER_CONTEXT)
-    failure = "schema"
-    try:
-        data = json.loads(raw, object_pairs_hook=unique_object)
-        validate_shape(data, schema)
-        failure = "validation"
-        return validate(data) if validate else data
-    except (TypeError, ValueError):
-        backend.audit("help_format_error", {"purpose": purpose, "failure": failure})
-        raise ValueError(FORMAT_ERROR) from None
-
-
-def benchmark(guide, chunks, *, json_mode=False):
+def benchmark(guide, chunks):
     results = []
     events = []
-    guide.audit = lambda kind, data: events.append((kind, data))
-    backend = guide.ollama or guide.client
-    backend.audit = guide.audit
-    if json_mode:
-        backend.structured = partial(_json_mode, backend)
+    guide.audit = guide.client.audit = lambda kind, data: events.append((kind, data))
     for question, expected in CONTROL_CASES:
         events.clear()
         start = perf_counter()
-        answer = guide.answer({question: {"describe_command": None, "search_query": question}})
+        answer = guide.answer_request(question)
         elapsed = perf_counter() - start
         sources, quotes, _, missing = check_citations(answer, chunks)
         requests = Counter(data["purpose"] for kind, data in events if kind == "api_request")
-        retries = Counter(data["reason"] for kind, data in events if kind == "help_retry")
         result = {
             "question": question,
             "expected": expected,
@@ -182,15 +153,8 @@ def benchmark(guide, chunks, *, json_mode=False):
             else "answered",
             "citation_format_ok": sources and quotes and missing == 0,
             "api_requests": dict(requests),
-            "answer_reasks": max(0, requests["help_answer"] - 1),
-            "retries": dict(retries),
-            "format_errors": [data for kind, data in events if kind == "help_format_error"],
-            "contexts": [data for kind, data in events if kind == "help_context"],
             "usage": [
-                {
-                    key: data.get(key)
-                    for key in ("purpose", "input_tokens", "output_tokens", "context")
-                }
+                {key: data.get(key) for key in ("purpose", "input_tokens", "output_tokens")}
                 for kind, data in events
                 if kind == "api_usage"
             ],
@@ -198,7 +162,6 @@ def benchmark(guide, chunks, *, json_mode=False):
         results.append(result)
         print(json.dumps(result, ensure_ascii=False), flush=True)
     traps = [result for result in results if result["expected"] is None]
-    contexts = [context for result in results for context in result["contexts"]]
     prompts = [
         usage["input_tokens"]
         for result in results
@@ -210,64 +173,37 @@ def benchmark(guide, chunks, *, json_mode=False):
         "median_seconds": round(median(result["seconds"] for result in results), 3),
         "valid_citations": sum(result["citation_format_ok"] for result in results),
         "unavailable": sum(result["status"] == "unavailable" for result in results),
-        "answer_reasks": sum(result["answer_reasks"] for result in results),
-        "questions_with_answer_reask": sum(result["answer_reasks"] > 0 for result in results),
-        "questions_with_retry": sum(
-            bool(result["retries"] or result["answer_reasks"]) for result in results
-        ),
-        "format_retries": sum(result["retries"].get("format", 0) for result in results),
-        "format_errors": sum(len(result["format_errors"]) for result in results),
+        "max_answer_input_tokens": max(prompts, default=None),
         "unknown_traps": sum(result["status"] == "unknown" for result in traps),
         "answered_traps": sum(result["status"] == "answered" for result in traps),
         "traps": len(traps),
     }
-    if guide.ollama:
-        summary.update(
-            contexts_measured=len(contexts),
-            all_within_budget=sum(context["all_within_budget"] for context in contexts),
-            max_answer_input_tokens=max(prompts, default=None),
-            answer_context=ANSWER_CONTEXT,
-            output_reserve=OUTPUT_LIMIT,
-        )
     print(json.dumps({"summary": summary}, ensure_ascii=False), flush=True)
     return int(summary["unavailable"] > 0)
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Проверка локальной справки FitAgent через Ollama")
+    parser = argparse.ArgumentParser(
+        description="Проверка справки FitAgent через OpenCode Go. Запросы расходуют квоту подписки."
+    )
     parser.add_argument(
         "--benchmark", action="store_true", help="Десять независимых вопросов, JSONL"
-    )
-    parser.add_argument(
-        "--wider", action="store_true", help="Локальный прогон с лимитом шесть чанков"
-    )
-    parser.add_argument(
-        "--json-mode", action="store_true", help="Обычный JSON без схемы Ollama и ретрая формата"
     )
     args = parser.parse_args(argv)
     try:
         root = Path(__file__).resolve().parents[1]
-        load_dotenv(root / ".env")
-        load_dotenv(Path.home() / ".config" / "fitagent" / ".env")
-        directory = os.environ.get("FITAGENT_DATA_DIR") or "~/.local/share/fitagent"
-        if (args.wider or args.json_mode) and not args.benchmark:
-            parser.error("--wider и --json-mode доступны для прогона --benchmark.")
-        data = Path(directory).expanduser()
-        path = ollama_index_path(data)
-        endpoint, model, _ = OLLAMA_EMBEDDINGS
+        path = index_path(load_data_directory(root))
+        endpoint, model, _ = embedding_settings()
         rows, _ = load_markdown_index(
             path, endpoint, model, corpus_digest(read_documentation(root))
         )
         with TemporaryDirectory() as isolated:
             service = build_service(Storage(isolated))
             guide = service.documentation_help
-            guide.public_fallback = None
             guide.path = path
             chunks = {row["id"]: row for row in rows}
             if args.benchmark:
-                if args.wider:
-                    guide.passage_limit = 6
-                return benchmark(guide, chunks, json_mode=args.json_mode)
+                return benchmark(guide, chunks)
             return run(service, chunks)
     except ValueError as exc:
         print(f"Не удалось проверить справку: {exc}")

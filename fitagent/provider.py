@@ -19,10 +19,6 @@ def offline_mode():
     return os.environ.get("FITAGENT_OFFLINE", "").strip().casefold() in {"1", "true", "yes"}
 
 
-class CloudConnectionError(ValueError):
-    """The public cloud fallback could not establish a connection."""
-
-
 class ModelClient:
     def __init__(self, key, url, model, session_id, audit):
         self.key, self.url, self.model = key, url, model
@@ -111,6 +107,8 @@ class ModelClient:
         )
 
     def _post(self, url, payload, purpose, model, output_limit):
+        if offline_mode():
+            raise ValueError("Сетевые запросы отключены. Для ответа включите доступ к облаку.")
         if not self.key:
             if purpose.startswith("safety_"):
                 raise SafetyValidationError("missing_api_key")
@@ -118,8 +116,7 @@ class ModelClient:
         request = {"purpose": purpose, "request_id": str(uuid4())}
         self.audit("api_request", {**request, "model": model, "output_limit": output_limit})
         try:
-            connect = 3 if purpose.startswith("public_help_") else 15
-            with httpx.Client(timeout=httpx.Timeout(180, connect=connect)) as client:
+            with httpx.Client(timeout=httpx.Timeout(180, connect=15)) as client:
                 response = client.post(
                     url,
                     headers={
@@ -143,10 +140,6 @@ class ModelClient:
             return data
         except (httpx.HTTPError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
             self.audit("api_error", {**request, "type": type(exc).__name__})
-            if purpose.startswith("public_help_") and isinstance(
-                exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError)
-            ):
-                raise CloudConnectionError("Нет подключения к облачной справке.") from None
             if purpose.startswith("safety_"):
                 reason = "response_protocol"
                 if isinstance(exc, httpx.TimeoutException):

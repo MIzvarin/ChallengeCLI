@@ -1,40 +1,39 @@
-"""Internal tools for documentation indexing, MCP and local model benchmarks."""
+"""Internal tools for documentation indexing, cloud help and MCP."""
 
 import argparse
 import asyncio
 import os
 import sqlite3
-import sys
 from datetime import datetime
 from pathlib import Path
-from uuid import uuid4
 
 from dotenv import load_dotenv
 
-from fitagent.documentation_help import SOURCE_ROOT, UNAVAILABLE, DocumentationHelp
-from fitagent.local_model import LocalModelClient
+from fitagent.documentation_help import UNAVAILABLE, DocumentationHelp
 from fitagent.nutrition import NutritionShopping
 from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient, offline_mode
-from fitagent.public_help import PublicHelpFallback
-from fitagent.rag_ollama import OllamaHelp
+from fitagent.rag_cli import index_path, run_rag
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
 from fitagent.vkusvill import VkusvillClient
+
+
+def load_data_directory(root):
+    # Explicit lookup: project first, then user config. Never walk arbitrary parents.
+    load_dotenv(root / ".env")
+    load_dotenv(Path.home() / ".config" / "fitagent" / ".env")
+    return os.getenv("FITAGENT_DATA_DIR") or Path.home() / ".local" / "share" / "fitagent"
 
 
 def build_service(store):
     def audit(kind, details):
         store.event(kind, details, datetime.now().astimezone())
 
-    client = LocalModelClient(store.session_id(), audit)
-    offline = offline_mode()
-    nutrition = NutritionShopping(client, VkusvillClient(audit=audit, offline=offline), audit=audit)
     key = os.environ.get("OPENCODE_API_KEY", "").strip()
-
-    def cloud():
-        return ModelClient(key, GO_CHAT_URL, DEFAULT_MODEL, str(uuid4()), audit)
-
-    fallback = PublicHelpFallback(cloud if key else None, SOURCE_ROOT, audit, offline=offline)
+    client = ModelClient(key, GO_CHAT_URL, DEFAULT_MODEL, store.session_id(), audit)
+    nutrition = NutritionShopping(
+        client, VkusvillClient(audit=audit, offline=offline_mode()), audit=audit
+    )
 
     def chat_plan(turn):
         from fitagent.plan_mcp import request_plan
@@ -53,7 +52,7 @@ def build_service(store):
         chat_plan=chat_plan,
         training_request=training_request,
         documentation_help=DocumentationHelp(
-            store, client, audit, ollama=OllamaHelp(audit), public_fallback=fallback
+            store, client, audit, index_path=index_path(store.directory)
         ),
     )
 
@@ -92,17 +91,10 @@ def main(argv=None, *, from_chat=False):
         "Не удалось запустить FitAgent. Проверьте доступ к папке данных и настройки API в .env.\n"
     )
     try:
-        # Explicit lookup: current directory, then user config. Never walk arbitrary parents.
-        load_dotenv(Path.cwd() / ".env")
-        load_dotenv(Path.home() / ".config" / "fitagent" / ".env")
-        directory = os.environ.get("FITAGENT_DATA_DIR") or str(
-            Path.home() / ".local" / "share" / "fitagent"
-        )
+        directory = load_data_directory(Path.cwd())
     except Exception:
         parser.exit(1, startup_error)
     if args.command in ("rag-index", "rag-compare"):
-        from fitagent.rag_cli import run_rag
-
         try:
             run_rag(args.command, directory, args.strategy)
         except ValueError as exc:
@@ -119,7 +111,6 @@ def main(argv=None, *, from_chat=False):
         parser.exit(1, startup_error)
     if args.command == "rag-ask":
         result = ask_documentation(service, question)
-        print(service.documentation_help.mode, file=sys.stderr)
         if result == UNAVAILABLE:
             parser.exit(1, f"{result}\n")
         print(result)

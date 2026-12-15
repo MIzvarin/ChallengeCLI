@@ -2,13 +2,7 @@
 
 import json
 
-from fitagent.domain import profile_for_model, token_bound
-from fitagent.local_model import (
-    SAFETY_INPUT_LIMIT,
-    SAFETY_SUMMARY_PURPOSE,
-    LocalModelClient,
-    request_size,
-)
+from fitagent.domain import profile_for_model
 from fitagent.memory_layers import inventory_facts
 from fitagent.memory_schema import SAFETY_CATEGORIES, version_covers
 from fitagent.safety_schema import (
@@ -17,11 +11,6 @@ from fitagent.safety_schema import (
     SAFETY_PROMPT,
     SafetyValidationError,
     parse_safety,
-)
-
-SAFETY_SUMMARY_SYSTEM = (
-    "Сожми предыдущий разговор для проверки безопасности. Сохрани, к чему относятся "
-    "уточнения, все ограничения здоровья, лекарства, числовые данные и последние решения."
 )
 
 
@@ -49,35 +38,15 @@ class SafetyBlocked(ValueError):
 class SafetyGuard:
     """Fail closed on transport/protocol errors; warnings alone do not block requests."""
 
-    def __init__(self, store, client, clock, *, compact=None):
+    def __init__(self, store, client, clock):
         self.store, self.client, self.clock = store, client, clock
-        self.compact = compact
 
-    def _messages(self, payload):
-        user = {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
-        messages = [{"role": "system", "content": SAFETY_PROMPT}, user]
-        dialogue = payload["dialogue"]
-        if (
-            isinstance(self.client, LocalModelClient)
-            and self.compact is not None
-            and isinstance(dialogue, str)
-            and dialogue
-            and request_size(messages) > SAFETY_INPUT_LIMIT
-        ):
-            user["content"] = json.dumps(dict(payload, dialogue=""), ensure_ascii=False)
-            remaining = SAFETY_INPUT_LIMIT - request_size(messages)
-            if remaining <= 0:
-                raise SafetyValidationError("context_limit")
-            # Reserve room for JSON escaping in both the payload and the message envelope.
-            limit = min(token_bound(dialogue) - 1, remaining // 2)
-            history = self.compact(
-                dialogue.splitlines(),
-                SAFETY_SUMMARY_SYSTEM,
-                limit=limit,
-                purpose=SAFETY_SUMMARY_PURPOSE,
-            )
-            user["content"] = json.dumps(dict(payload, dialogue=history), ensure_ascii=False)
-        return messages
+    @staticmethod
+    def _messages(payload):
+        return [
+            {"role": "system", "content": SAFETY_PROMPT},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ]
 
     def check(
         self,

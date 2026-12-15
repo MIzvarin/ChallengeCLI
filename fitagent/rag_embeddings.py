@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 
+from fitagent.provider import offline_mode
 from fitagent.tokens import api_usage
 
 GO_EMBEDDINGS_URL = "https://opencode.ai/inference/go/openai/v1/embeddings"
@@ -14,6 +15,10 @@ BATCH_SIZE = 32
 
 
 def embedding_settings():
+    if offline_mode():
+        raise ValueError(
+            "Сетевые запросы отключены. Для поиска по справке включите доступ к облаку."
+        )
     endpoint = os.environ.get("FITAGENT_EMBEDDINGS_URL", GO_EMBEDDINGS_URL).strip()
     model = os.environ.get("FITAGENT_EMBEDDINGS_MODEL", DEFAULT_EMBEDDING_MODEL).strip()
     key = os.environ.get("FITAGENT_EMBEDDINGS_API_KEY", "").strip()

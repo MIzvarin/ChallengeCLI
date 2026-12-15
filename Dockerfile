@@ -7,7 +7,7 @@ RUN npm run build
 
 FROM python:3.12-slim
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FITAGENT_INDEX_DIR=/index FITAGENT_MODEL_PROVIDER=go
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FITAGENT_INDEX_DIR=/index
 COPY pyproject.toml ./
 RUN python -c "import tomllib; print(*tomllib.load(open('pyproject.toml','rb'))['project']['dependencies'],sep=chr(10))" >/tmp/deps && pip install --no-cache-dir -r /tmp/deps
 COPY README.md alembic.ini ./

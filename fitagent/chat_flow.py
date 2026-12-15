@@ -13,9 +13,7 @@ def chat_turn(service, text):
     session = service.store.session_id()
     text, help_prefix = original, ""
     guide = service.documentation_help
-    if guide is not None and not (
-        guide.ollama and service.onboarding.accepts_standalone_answer(original)
-    ):
+    if guide is not None and not service.onboarding.accepts_standalone_answer(original):
         text, help_prefix = guide.prepare_turn(original, session, service.clock)
         if not text:
             return help_prefix, None

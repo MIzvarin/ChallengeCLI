@@ -13,7 +13,9 @@ from unittest.mock import patch
 
 import httpx
 
-from fitagent.maintenance import main
+from fitagent.documentation_help import NO_ANSWER, UNAVAILABLE
+from fitagent.maintenance import build_service, main
+from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient
 from fitagent.rag_benchmark import QUESTIONS, compare_indexes, validate_questions
 from fitagent.rag_chunks import CHUNK_SIZE, OVERLAP, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL, embed_texts
@@ -24,6 +26,8 @@ from fitagent.rag_storage import (
     load_comparable_indexes,
     save_indexes,
 )
+from fitagent.storage import Storage
+from scripts import check_rag
 
 
 def test_documentation_selection_excludes_notes_and_checks_class_sources():
@@ -357,7 +361,6 @@ def test_cli_checks_index_destination_before_requests():
                 errors = io.StringIO()
                 env = {
                     "FITAGENT_DATA_DIR": str(path),
-                    "FITAGENT_MODEL_PROVIDER": "go",
                     "OPENCODE_API_KEY": "test-secret",
                 }
                 with patch.dict(os.environ, env, clear=True), redirect_stderr(errors):
@@ -368,7 +371,6 @@ def test_cli_checks_index_destination_before_requests():
             errors = io.StringIO()
             env = {
                 "FITAGENT_DATA_DIR": str(wrong_schema),
-                "FITAGENT_MODEL_PROVIDER": "go",
                 "OPENCODE_API_KEY": "test-secret",
             }
             with patch.dict(os.environ, env, clear=True), redirect_stderr(errors):
@@ -406,7 +408,6 @@ def test_cli_builds_compares_and_preserves_indexes_on_api_and_sqlite_failures():
             os.environ,
             {
                 "FITAGENT_DATA_DIR": directory,
-                "FITAGENT_MODEL_PROVIDER": "go",
                 "OPENCODE_API_KEY": "test-secret",
             },
             clear=True,
@@ -474,6 +475,111 @@ def test_cli_builds_compares_and_preserves_indexes_on_api_and_sqlite_failures():
             main(["rag-compare"])
         assert len(requests) == calls
         assert "Пересоберите оба индекса" in errors.getvalue()
+
+
+def test_checker_reads_the_index_built_by_maintenance():
+    docs = {"README.md": "# Справка\n\nОписание команды /profile."}
+    with TemporaryDirectory() as directory:
+        home = Path(directory)
+        cases = [
+            ({}, home / ".local" / "share" / "fitagent"),
+            ({"FITAGENT_DATA_DIR": "~/data"}, home / "data"),
+            ({"FITAGENT_DATA_DIR": "~/data", "FITAGENT_INDEX_DIR": "~/index"}, home / "index"),
+        ]
+        for settings, expected in cases:
+            env = dict(settings, HOME=directory, OPENCODE_API_KEY="test-key")
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch("fitagent.maintenance.load_dotenv"),
+                patch("fitagent.rag_cli.read_documentation", return_value=docs),
+                patch("scripts.check_rag.read_documentation", return_value=docs),
+                patch("fitagent.rag_cli.embed_texts", return_value=[[1.0, 0.0]]),
+                patch("scripts.check_rag.run", return_value=0) as run,
+                redirect_stdout(io.StringIO()),
+            ):
+                main(["rag-index", "--strategy", "markdown"])
+                assert check_rag.main([]) == 0
+                service, chunks = run.call_args.args
+                assert service.documentation_help.path == expected / "rag.sqlite3"
+                assert chunks
+
+
+def test_cli_asks_cloud_help_with_default_markdown_index():
+    question = "Как открыть профиль?"
+    docs = {"README.md": "# Профиль\n\nПрофиль доступен по команде /profile."}
+    with (
+        TemporaryDirectory() as directory,
+        patch.dict(
+            os.environ, {"FITAGENT_DATA_DIR": directory, "OPENCODE_API_KEY": "test-key"}, clear=True
+        ),
+        patch("fitagent.maintenance.load_dotenv"),
+        patch("fitagent.rag_cli.read_documentation", return_value=docs),
+        patch("fitagent.documentation_help.read_documentation", return_value=docs),
+        patch("fitagent.rag_cli.embed_texts", return_value=[[1.0, 0.0]]),
+        patch("fitagent.documentation_help.embed_texts", return_value=[[1.0, 0.0]]),
+        patch(
+            "fitagent.documentation_help.rerank_passages",
+            side_effect=lambda http, key, query, rows, **kw: rows,
+        ),
+        patch.object(
+            ModelClient, "generate_structured", autospec=True, return_value='{"answers":[[]]}'
+        ) as generate,
+        patch("httpx.Client.post") as post,
+        redirect_stdout(io.StringIO()) as output,
+        redirect_stderr(io.StringIO()) as errors,
+    ):
+        main(["rag-index", "--strategy", "markdown"])
+        main(["rag-ask", question])
+        generate.assert_called_once()
+        client, messages, _ = generate.call_args.args
+        assert (client.url, client.model, client.key) == (GO_CHAT_URL, DEFAULT_MODEL, "test-key")
+        assert json.loads(messages[-1]["content"])["questions"][0]["question"] == question
+        assert NO_ANSWER in output.getvalue() and not errors.getvalue()
+        post.assert_not_called()
+
+        with patch(
+            "fitagent.documentation_help.embed_texts",
+            side_effect=ValueError("Внутренние данные запроса"),
+        ) as failed:
+            with unittest.TestCase().assertRaises(SystemExit) as failure:
+                main(["rag-ask", question])
+        assert failure.exception.code == 1
+        assert errors.getvalue().strip() == UNAVAILABLE
+        failed.assert_called_once()
+        generate.assert_called_once()
+
+
+def test_offline_setting_skips_cloud_index_help_chat_and_catalog():
+    question = "Текст, который не должен уходить в сеть"
+    with (
+        TemporaryDirectory() as directory,
+        patch.dict(
+            os.environ,
+            {
+                "FITAGENT_DATA_DIR": directory,
+                "OPENCODE_API_KEY": "test-key",
+                "FITAGENT_OFFLINE": "1",
+            },
+            clear=True,
+        ),
+        patch("fitagent.maintenance.load_dotenv"),
+        patch("httpx.Client") as http,
+        redirect_stderr(io.StringIO()) as errors,
+    ):
+        service = build_service(Storage(directory))
+        service.documentation_help.path.touch()
+        for args in (["rag-index"], ["rag-compare"], ["rag-ask", question]):
+            with unittest.TestCase().assertRaises(SystemExit) as failure:
+                main(args)
+            assert failure.exception.code == 1
+        with unittest.TestCase().assertRaisesRegex(ValueError, "Сетевые запросы отключены"):
+            service.client.generate([{"role": "user", "content": question}], 10, "answer")
+        with unittest.TestCase().assertRaises(ValueError):
+            service.nutrition.catalog.search("гречка")
+        assert errors.getvalue().count("Сетевые запросы отключены") == 2
+        assert UNAVAILABLE in errors.getvalue()
+        assert question not in errors.getvalue() and "test-key" not in errors.getvalue()
+        assert not http.called
 
 
 def load_tests(loader, tests, pattern):

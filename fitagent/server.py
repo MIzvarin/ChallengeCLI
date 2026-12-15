@@ -14,7 +14,7 @@ from fitagent.nutrition import NutritionShopping
 from fitagent.onboarding import FACT_FIELDS, validate_wake_time
 from fitagent.plan_mcp import tool_call
 from fitagent.postgres import PostgresStorage
-from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient
+from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient, offline_mode
 from fitagent.service import FitnessService
 from fitagent.tokens import usage_text
 from fitagent.vkusvill import VkusvillClient
@@ -48,7 +48,9 @@ def build_service(store):
         store.session_id(),
         audit,
     )
-    nutrition = NutritionShopping(client, VkusvillClient(audit=audit), audit=audit)
+    nutrition = NutritionShopping(
+        client, VkusvillClient(audit=audit, offline=offline_mode()), audit=audit
+    )
     index = Path(os.getenv("FITAGENT_INDEX_DIR", ".fitagent")) / "rag.sqlite3"
     service = FitnessService(
         store,
@@ -159,8 +161,6 @@ def command(service, text):
     elif name.startswith("/") and name not in {"/confirm", "/cancel", "/training"}:
         raise ValueError("Неизвестная команда. Список команд доступен по /help.")
     else:
-        if service.onboarding.accepts_standalone_answer(text):
-            service.documentation_help = None
         service.chat(text)
 
 

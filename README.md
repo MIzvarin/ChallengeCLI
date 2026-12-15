@@ -17,6 +17,8 @@ Node.js 22.14+, для Android также JDK 17 и Android SDK 35.
 Скопируйте `.env.example` в `.env`. Укажите DATABASE_URL и JWT_SECRET (не менее 32 случайных байт).
 OPENCODE_API_KEY нужен для обращения к моделям. Ключ читает только сервер.
 Все зарегистрированные пользователи расходуют общую квоту подписки.
+Служебные команды используют тот же облачный сервис. При FITAGENT_OFFLINE=1
+запросы к моделям и каталогу отключены. Для чата и индексации нужен доступ к облаку.
 
 ```sh
 python3 -m venv .venv
@@ -35,7 +37,7 @@ python3 -m venv .venv
 вручную выполните из корня проекта следующую команду.
 
 ```sh
-FITAGENT_MODEL_PROVIDER=go FITAGENT_DATA_DIR=.fitagent .venv/bin/python3 -m fitagent.maintenance rag-index --strategy markdown
+FITAGENT_DATA_DIR=.fitagent .venv/bin/python3 -m fitagent.maintenance rag-index --strategy markdown
 ```
 
 Индекс содержит только документацию. Для его построения фрагменты передаются сервису

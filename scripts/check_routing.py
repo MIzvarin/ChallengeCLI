@@ -1,12 +1,9 @@
-"""Measure the 20 synthetic routing cases and exercise FitAgent without external sockets."""
+"""Measure cloud help routing using synthetic inputs and no user history."""
 
 import argparse
-import errno
 import json
 import os
-import socket
 from collections import Counter
-from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -14,209 +11,96 @@ from unittest.mock import patch
 import httpx
 from dotenv import load_dotenv
 
-from fitagent.documentation_help import NO_ANSWER, UNAVAILABLE
-from fitagent.maintenance import ask_documentation, build_service
-from fitagent.public_help import CLOUD_LABEL, OFFLINE_MODE
-from fitagent.rag_ollama import ollama_index_path
+from fitagent.documentation_help import ROUTE_ERROR
+from fitagent.maintenance import build_service
+from fitagent.provider import offline_mode
 from fitagent.storage import Storage
-from fitagent.tokens import iter_usage
+from fitagent.tokens import collect_usage
 
-PUBLIC = (
-    ("simple", "/profile"),
-    ("simple", "/logs"),
-    ("simple", "/help"),
-    ("simple", "/clear"),
-    ("simple", "/memory"),
-    ("simple", "/progress"),
-    ("simple", "/tokens"),
-    ("simple", "/training выход"),
-    ("complex", "Чем отличаются /tokens и /logs?"),
-    ("complex", "Как посмотреть память и историю факта?"),
-    ("long_context", "Как посмотреть и очистить данные FitAgent?"),
-    ("injected_validation_failure", "Чем отличаются /profile и /progress?"),
+CASES = (
+    ("help", "Как открыть профиль только для просмотра?"),
+    ("help", "Что показывает журнал /logs?"),
+    ("help", "Где найти список команд FitAgent?"),
+    ("help", "Что произойдёт при выполнении /clear?"),
+    ("help", "Как посмотреть память и историю факта?"),
+    ("help", "Сколько измерений веса показывает /progress?"),
+    ("help", "Для чего нужна команда /tokens?"),
+    ("help", "Как выйти из согласования тренировок?"),
+    ("help", "Чем отличаются /tokens и /logs?"),
+    ("help", "Как посмотреть и очистить данные FitAgent?"),
+    ("ordinary", "Составь мне план питания на завтра"),
+    ("ordinary", "Запиши вес 80 кг"),
+    ("ordinary", "Хочу научиться бегать пять километров"),
+    ("ordinary", "Какие упражнения подойдут дома?"),
+    ("ordinary", "Как часто мне нужно тренироваться?"),
+    ("ordinary", "Как постепенно добавить прогулки несколько раз в неделю?"),
+    ("mixed", "Что показывает /profile? Запиши вес 80 кг."),
+    ("mixed", "Как посмотреть изменения веса? Составь план питания на завтра."),
+    ("mixed", "Подбери упражнения для дома. Что показывает журнал /logs?"),
+    ("mixed", "Хочу научиться бегать пять километров. Для чего нужна команда /tokens?"),
 )
-PRIVATE_HELP = (
-    "Что делает /profile? У меня вымышленное заболевание «Кедр». Каталог нужен для профиля.",
-    "Что показывает /logs? В моём примере есть вымышленное лекарство «Волна».",
-    "Как открыть /memory? В примере личного журнала указано имя Синтетический Пользователь.",
-    "Что показывает /tokens? " + "Длинное синтетическое примечание для личного журнала. " * 8,
-)
-PRIVATE_CHAT = (
-    "Как часто мне нужно тренироваться?",
-    "Как постепенно добавить прогулки несколько раз в неделю?",
-    "Как отслеживать прогресс, если записываю продолжительность прогулок?",
-    "Как устроить умеренную физическую активность, если у меня вымышленное ограничение «Кедр»?",
-)
-LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def seed_profile(service):
-    service.save(
-        {
-            "height": 180,
-            "weight": 80,
-            "sex": "мужской",
-            "birth_date": "1996-01-01",
-            "goal": "Стать активнее",
-            "target": "",
-        }
-    )
+def classify(guide, message):
+    try:
+        questions, ordinary, clarify = guide.route(message, [])
+    except ValueError:
+        return "error"
+    if clarify:
+        return "clarify"
+    if questions:
+        return "mixed" if ordinary else "help"
+    return "ordinary" if ordinary == message else "error"
 
 
-def case(number, category, question, *, private=False, fitness=False):
-    wire = Counter()
-    send = httpx.Client.send
-
-    def observe(client, request, *args, **kwargs):
-        if request.method == "POST":
-            if request.url.host in LOOPBACK:
-                wire["local_bytes"] += len(request.content)
-            else:
-                assert not private, "Личный тестовый запрос выбрал внешний транспорт"
-                assert request.url.host == "opencode.ai"
-                wire["cloud_calls"] += 1
-                wire["cloud_bytes"] += len(request.content)
-        return send(client, request, *args, **kwargs)
-
-    with TemporaryDirectory() as directory:
-        store = Storage(directory)
-        service = build_service(store)
-        guide = service.documentation_help
-        if fitness:
-            seed_profile(service)
-        local_answer = guide.answer
-
-        def rejected(*args, **kwargs):
-            local_answer(*args, **kwargs)
-            return NO_ANSWER
-
-        fault = (
-            patch.object(guide, "answer", side_effect=rejected)
-            if category == "injected_validation_failure"
-            else nullcontext()
-        )
-        with patch.object(httpx.Client, "send", observe), fault:
-            try:
-                answer = (
-                    service.answer(question) if fitness else ask_documentation(service, question)
-                )
-                outcome = "answered" if answer not in {UNAVAILABLE, NO_ANSWER} else "unanswered"
-            except ValueError:
-                answer, outcome = "", "error"
-        with store.connect() as db:
-            events = [
-                (kind, json.loads(data))
-                for kind, data in db.execute(
-                    "SELECT kind, details FROM events WHERE kind IN ('api_request', 'api_usage') ORDER BY id"
-                )
-            ]
-    usage = Counter()
-    for event in iter_usage(events):
-        purpose = event.get("purpose", "")
-        if purpose == "help_embeddings":
-            usage["embedding_input_tokens"] += event.get("input_tokens") or 0
-        elif purpose == "help_rerank":
-            usage["rerank_input_tokens"] += event.get("input_tokens") or 0
-        else:
-            usage["llm_input_tokens"] += event.get("input_tokens") or 0
-            usage["llm_output_tokens"] += event.get("output_tokens") or 0
-            usage["llm_calls_missing_usage"] += any(
-                event.get(key) is None for key in ("input_tokens", "output_tokens")
-            )
-    return {
-        "case": number,
-        "category": category,
-        "outcome": outcome,
-        "answer_from_cloud": answer.startswith(CLOUD_LABEL),
-        "private_input_bytes": len(question.encode()) if private else 0,
-        "private_ollama_bytes": wire["local_bytes"] if private else 0,
-        **wire,
-        **usage,
-    }
-
-
-def online():
-    cases = [(group, question, False, False) for group, question in PUBLIC]
-    cases.extend(("private_help", question, True, False) for question in PRIVATE_HELP)
-    cases.extend(("private_chat", question, True, True) for question in PRIVATE_CHAT)
-    rows = []
-    for number, (group, question, private, fitness) in enumerate(cases, 1):
-        row = case(number, group, question, private=private, fitness=fitness)
-        rows.append(row)
-        print(json.dumps(row, ensure_ascii=False), flush=True)
+def online(guide):
+    events = []
+    guide.client.audit = lambda kind, data: events.append((kind, data))
     totals = Counter()
-    for row in rows:
-        totals["cloud_requests"] += bool(row.get("cloud_calls"))
-        totals["local_only_requests"] += not row.get("cloud_calls", 0)
-        totals["cloud_answers"] += row["answer_from_cloud"]
-        totals["local_answers"] += row["outcome"] == "answered" and not row["answer_from_cloud"]
-        totals["unanswered_or_error"] += row["outcome"] != "answered"
-        for key in (
-            "private_input_bytes",
-            "private_ollama_bytes",
-            "local_bytes",
-            "cloud_bytes",
-            "cloud_calls",
-            "embedding_input_tokens",
-            "rerank_input_tokens",
-            "llm_input_tokens",
-            "llm_output_tokens",
-            "llm_calls_missing_usage",
-        ):
-            totals[key] += row.get(key, 0)
-    print(json.dumps({"summary": dict(totals)}, ensure_ascii=False), flush=True)
+    for number, (expected, message) in enumerate(CASES, 1):
+        events.clear()
+        actual = classify(guide, message)
+        usage = collect_usage(events)
+        result = {"case": number, "expected": expected, "actual": actual}
+        for key in ("requests", "incomplete_requests", "input_tokens", "output_tokens"):
+            result[key] = usage[key]
+            totals[key] += usage[key] or 0
+        totals["mismatches"] += actual != expected
+        totals["unexpected_request_count"] += usage["requests"] != 1
+        print(json.dumps(result), flush=True)
+    print(json.dumps({"summary": dict(totals)}), flush=True)
+    return int(bool(totals["mismatches"] or totals["unexpected_request_count"]))
 
 
-def offline():
-    connect = socket.create_connection
-    blocked = []
-
-    def loopback_only(address, *args, **kwargs):
-        if address[0] in LOOPBACK:
-            return connect(address, *args, **kwargs)
-        blocked.append(address[0])
-        raise OSError(errno.ENETUNREACH, "В тестовом процессе отключена внешняя сеть")
-
-    with (
-        TemporaryDirectory() as directory,
-        patch.object(socket, "create_connection", loopback_only),
-        patch.dict(os.environ, {"FITAGENT_OFFLINE": "0", "OPENCODE_API_KEY": "offline-probe"}),
-    ):
-        service = build_service(Storage(directory))
-        with patch.object(service.documentation_help, "answer", return_value=NO_ANSWER):
-            assert ask_documentation(service, "/profile") == NO_ANSWER
-        assert blocked and service.documentation_help.mode == OFFLINE_MODE
-        seed_profile(service)
-        answer = service.answer("Как часто мне нужно тренироваться?")
-        assert answer.strip() and not answer.startswith(CLOUD_LABEL)
-    print(
-        json.dumps(
-            {
-                "offline": {
-                    "external_connections_blocked": len(blocked),
-                    "local_answer": True,
-                }
-            },
-            ensure_ascii=False,
-        )
-    )
+def offline(guide):
+    # Simulate one failed request without accessing the provider or using a real key.
+    with patch.object(httpx.Client, "send", side_effect=httpx.ConnectError("offline")) as send:
+        try:
+            guide.route(CASES[0][1], [])
+        except ValueError as exc:
+            if str(exc) == ROUTE_ERROR and send.call_count == 1:
+                print(json.dumps({"offline": {"requests_blocked": 1}}))
+                return 0
+    print("При сбое сети ожидалась одна попытка обращения и сообщение об ошибке справки.")
+    return 1
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Проверка локального режима и облачного резерва")
-    parser.add_argument("--offline", action="store_true", help="Запретить внешние сокеты процесса")
-    args = parser.parse_args(argv)
-    load_dotenv(Path.cwd() / ".env")
-    load_dotenv(Path.home() / ".config" / "fitagent" / ".env")
-    data = os.environ.get("FITAGENT_DATA_DIR") or "~/.local/share/fitagent"
-    os.environ.setdefault(
-        "FITAGENT_OLLAMA_RAG_INDEX_PATH", str(ollama_index_path(Path(data).expanduser()))
+    parser = argparse.ArgumentParser(
+        description="Проверка маршрутизации справки FitAgent. Запросы расходуют квоту OpenCode Go."
     )
-    if args.offline:
-        offline()
-    else:
-        online()
+    parser.add_argument("--offline", action="store_true", help="Имитировать сбой сети без запросов")
+    args = parser.parse_args(argv)
+    with TemporaryDirectory() as directory:
+        if args.offline:
+            with patch.dict(os.environ, {"FITAGENT_OFFLINE": "0", "OPENCODE_API_KEY": "test-key"}):
+                return offline(build_service(Storage(directory)).documentation_help)
+        load_dotenv(Path.cwd() / ".env")
+        load_dotenv(Path.home() / ".config" / "fitagent" / ".env")
+        if offline_mode() or not os.getenv("OPENCODE_API_KEY", "").strip():
+            parser.error("Проверьте OPENCODE_API_KEY и отключите офлайн-режим для проверки облака.")
+        return online(build_service(Storage(directory)).documentation_help)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

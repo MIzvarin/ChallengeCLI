@@ -18,7 +18,6 @@ from fitagent.domain import (
     validate_profile,
 )
 from fitagent.goal_workflow import GoalWorkflow
-from fitagent.local_model import SAFETY_SUMMARY_PURPOSE
 from fitagent.meal_plan import plan_from_context
 from fitagent.memory import CONTEXT_RULES, FactMemory
 from fitagent.memory_schema import reported_order
@@ -50,7 +49,7 @@ class FitnessService:
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.memory = FactMemory(store, client, self.clock)
         self.topics = TopicRouter(store, self.clock)
-        self.safety = SafetyGuard(store, client, lambda: self.clock(), compact=self.compact)
+        self.safety = SafetyGuard(store, client, lambda: self.clock())
         self.workflow = GoalWorkflow(self)
         self.actions = ChatActions(self)
         self.onboarding = ChatOnboarding(self)
@@ -238,16 +237,11 @@ class FitnessService:
             self.audit(prefix + "_cache_hit", {"key": key[:12]})
             return cached
         self.audit(prefix + "_started", {"source_upper_estimate": token_bound(source)})
-        short = purpose == SAFETY_SUMMARY_PURPOSE
-        chunk_limit = 10_000 if short else 60_000
-        output_limit = 1024 if short else SUMMARY_LIMIT
-        summary_chars = 700 if short else 5000
-        summary_bytes = 2800 if short else SUMMARY_LIMIT
         # Split at Unicode character boundaries; byte budgets are deliberately conservative.
         chunks, current, size = [], [], 0
         for character in source:
             width = token_bound(character)
-            if size + width > chunk_limit:
+            if size + width > 60_000:
                 chunks.append("".join(current))
                 current, size = [], 0
             current.append(character)
@@ -262,12 +256,12 @@ class FitnessService:
                 "Обнови предыдущую сводку следующей порцией. Сохрани даты, изменения целей, "
                 "измерения, ограничения, предпочтения и незавершённые вопросы. Различай "
                 "факты пользователя и советы ассистента. Не выдумывай пропущенное. "
-                f"Результат — краткая сводка не более {summary_chars} русских символов.\n"
+                "Результат — краткая сводка не более 5000 русских символов.\n"
                 f"ПРЕДЫДУЩАЯ СВОДКА:\n{summary}\nПОРЦИЯ ИСТОРИИ:\n{chunk}",
                 purpose,
-                output=output_limit,
+                output=SUMMARY_LIMIT,
             )
-            if token_bound(summary) > summary_bytes:
+            if token_bound(summary) > SUMMARY_LIMIT:
                 raise ValueError("Сводка превысила бюджет; история сохранена, повторите запрос.")
         self.store.cache_put(key, summary, self.clock())
         self.audit(

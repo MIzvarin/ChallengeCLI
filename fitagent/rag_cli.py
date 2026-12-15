@@ -1,5 +1,6 @@
-"""Build and compare documentation indexes without opening FitAgent's TUI."""
+"""Build and compare documentation indexes with cloud embeddings."""
 
+import os
 from pathlib import Path
 
 import httpx
@@ -7,23 +8,24 @@ import httpx
 from fitagent.rag_benchmark import QUESTIONS, compare_indexes, validate_questions
 from fitagent.rag_chunks import STRATEGIES, corpus_digest, read_documentation, split_document
 from fitagent.rag_embeddings import embed_texts, embedding_settings
-from fitagent.rag_ollama import OLLAMA_EMBEDDINGS, ollama_index_path, use_ollama_help
 from fitagent.rag_storage import check_index_destination, load_comparable_indexes, save_indexes
+
+
+def index_path(directory):
+    try:
+        return Path(os.getenv("FITAGENT_INDEX_DIR") or directory).expanduser() / "rag.sqlite3"
+    except RuntimeError:
+        raise ValueError(
+            "Не удалось определить домашнюю папку. Укажите существующий путь в FITAGENT_INDEX_DIR или FITAGENT_DATA_DIR."
+        ) from None
 
 
 def run_rag(command, directory, strategy):
     documents = read_documentation(Path.cwd())
-    local = use_ollama_help()
-    settings = OLLAMA_EMBEDDINGS if local else embedding_settings()
+    settings = embedding_settings()
     checksum = corpus_digest(documents)
-    try:
-        data = Path(directory).expanduser()
-        path = ollama_index_path(data) if local else data / "rag.sqlite3"
-    except RuntimeError:
-        raise ValueError(
-            "Не удалось определить домашнюю папку. Укажите существующий путь в FITAGENT_DATA_DIR."
-        ) from None
-    with httpx.Client(timeout=httpx.Timeout(90, connect=15), trust_env=not local) as client:
+    path = index_path(directory)
+    with httpx.Client(timeout=httpx.Timeout(90, connect=15)) as client:
         if command == "rag-index":
             strategies = (strategy,) if strategy else STRATEGIES
             _index(client, settings, path, checksum, documents, strategies)

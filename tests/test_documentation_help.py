@@ -22,6 +22,7 @@ from fitagent.documentation_help import (
     UNAVAILABLE,
     DocumentationHelp,
 )
+from fitagent.domain import GOAL_MAX_LENGTH
 from fitagent.memory_schema import MEMORY_ERROR
 from fitagent.rag_chunks import corpus_digest, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL
@@ -614,6 +615,41 @@ def test_mixed_turn_keeps_full_history_but_passes_only_ordinary_part_for_weight(
             )
 
 
+def test_formatted_onboarding_answers_bypass_help_routing():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        enable_help(directory, service)
+        service.start_chat()
+        assert "рост" in service.chat("1996-07-14")
+        assert "вес" in service.chat("180")
+        assert "пол" in service.chat("74")
+        client.generate_structured.assert_not_called()
+        assert service.onboarding.state()["answers"] == {
+            "birth_date": "1996-07-14",
+            "height": 180,
+            "weight": 74,
+        }
+        assert not service.onboarding.accepts_standalone_answer("Как выбрать пол?")
+
+
+def test_help_router_receives_only_goals_within_the_form_limit():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        enable_help(directory, service)
+        service.start_chat()
+        for answer in ("1996-07-14", "180", "74", "мужской"):
+            service.chat(answer)
+        goal = "Хочу улучшить выносливость".ljust(GOAL_MAX_LENGTH, ".")
+        calls = mock_models(client, route(""))
+        assert "до 4000 символов" in error(lambda: service.chat(goal + "а"))
+        assert not calls
+        assert "целевой вес" in service.chat(goal)
+        assert [(purpose, payload["message"]) for purpose, payload in calls] == [
+            ("help_route", goal)
+        ]
+        assert service.onboarding.state()["answers"]["goal"] == goal
+
+
 def test_mixed_onboarding_turn_uses_answer_even_when_index_is_unavailable():
     with TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
@@ -724,6 +760,18 @@ def test_help_survives_failed_ordinary_answer_without_committing_state():
             ("failed", help_part + action),
             ("help", answer),
         ]
+
+
+def test_direct_help_request_uses_cloud_search_without_chat_history():
+    with TemporaryDirectory() as directory:
+        store, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        calls = mock_models(client, None)
+        with mock_retrieval() as requests:
+            assert_cited_answer(guide.answer_request(PUBLIC_QUERY))
+        assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
+        assert [purpose for purpose, _ in calls] == ["help_answer", "help_verify"]
+        assert not store.chat_messages()
 
 
 def test_no_answer_and_embedding_failure_have_distinct_messages():
@@ -1205,6 +1253,34 @@ def test_corrupt_fixed_metadata_does_not_break_markdown_help():
         mock_models(client, route())
         with mock_retrieval():
             assert_cited_answer(service.chat(PROFILE_QUESTION))
+
+
+def test_cloud_router_accepts_only_consistent_single_intent_spans():
+    with TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        guide = enable_help(directory, service)
+        message = "Подбери упражнения для дома"
+        ordinary = [{"kind": "ordinary", "text": message}]
+        for parts in (
+            ordinary,
+            [{"kind": "ordinary", "text": part} for part in ("Подбери ", "упражнения для дома")],
+        ):
+            calls = mock_models(client, route(query=None, parts=parts))
+            assert guide.route(message, []) == ({}, message, False)
+            assert len(calls) == 1
+
+        help_parts = [{"kind": "help", "text": PROFILE_QUESTION}]
+        mock_models(client, route(query=PROFILE_QUESTION, parts=help_parts))
+        questions, text, clarify = guide.route(PROFILE_QUESTION, [])
+        assert list(questions) == [PROFILE_QUESTION] and not text and not clarify
+
+        for decision in (
+            route(query=None, parts=[{"kind": "ordinary", "text": "Подбери упражнения"}]),
+            route(query=PROFILE_QUESTION, parts=ordinary),
+            route(query=None, parts=ordinary, clarify=True),
+        ):
+            mock_models(client, decision)
+            assert error(lambda: guide.route(message, [])) == ROUTE_ERROR
 
 
 def test_invalid_mixed_route_cannot_invent_actions_or_write_to_a_cleared_session():
