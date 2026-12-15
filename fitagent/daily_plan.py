@@ -11,10 +11,7 @@ from fitagent.meal_plan import plan_from_context
 from fitagent.memory_schema import object_schema, string_schema
 
 NAME = "create_daily_plan"
-ERROR = (
-    "Не удалось подготовить план на сегодня. Убедитесь, что Ollama запущена, "
-    "затем откройте FitAgent ещё раз."
-)
+ERROR = "Не удалось подготовить план на сегодня. Откройте FitAgent ещё раз."
 PROFILE_ERROR = "Сначала заполните профиль в FitAgent, затем откройте план на сегодня."
 PENDING = "План на сегодня уже готовится в другом окне."
 ARGUMENT_ERROR = "Для плана на сегодня не нужны параметры. Вызовите инструмент без аргументов."

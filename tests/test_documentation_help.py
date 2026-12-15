@@ -1,6 +1,5 @@
 """Chat help through the real service, local index, and mocked provider APIs."""
 
-import asyncio
 import json
 import os
 import re
@@ -15,9 +14,7 @@ from support import seed_accepted_goal
 from test_fitagent import fixture, profile
 from test_memory import error, extract, operation
 from test_training import proposal
-from textual.widgets import Input, RichLog
 
-from fitagent.cli import build_service
 from fitagent.documentation_help import (
     CLARIFY,
     NO_ANSWER,
@@ -39,7 +36,6 @@ from fitagent.rag_search import (
 from fitagent.rag_storage import load_markdown_index, save_indexes
 from fitagent.storage import CHAT_SESSION_ERROR, Storage
 from fitagent.training_chat import ROUTE_ERROR as TRAINING_ROUTE_ERROR
-from fitagent.ui import FitAgentApp
 
 PROFILE_EVIDENCE = "Для просмотра профиля используйте `/profile`."
 TRAINING_EVIDENCE = "Команда `/training выход` закрывает согласование тренировок."
@@ -240,54 +236,6 @@ def mock_retrieval(status=200, vector=(1.0, 0.0), *, decisions=None, score=None,
         ),
     ):
         yield requests
-
-
-def test_tui_answers_during_onboarding_and_restores_help_history():
-    async def flow(directory):
-        store, client, _ = fixture(directory)
-        with (
-            patch("fitagent.cli.LocalModelClient", return_value=client),
-            patch("fitagent.cli.OllamaHelp", return_value=None),
-        ):
-            service = build_service(store)
-        assert isinstance(service.documentation_help, DocumentationHelp)
-        root = source_project(directory)
-        service.documentation_help.root = root
-        write_index(service.documentation_help.path, root)
-        calls = mock_models(client, route())
-        app = FitAgentApp(service)
-        with mock_retrieval() as requests:
-            async with app.run_test(size=(110, 30)) as pilot:
-                await pilot.pause()
-                before = service.onboarding.state()
-                history = [
-                    {"role": row["role"], "content": row["content"]}
-                    for row in store.chat_messages()
-                ]
-                app.query_one("#question", Input).value = PROFILE_QUESTION
-                await pilot.press("enter")
-                await app.workers.wait_for_complete()
-                assert service.onboarding.state() == before
-                rendered = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-                assert "Введите" in rendered and "чтобы открыть профиль" in rendered
-                assert "README.md" in rendered and "Источники" in rendered and "Цитаты" in rendered
-
-            async with FitAgentApp(service).run_test(size=(110, 30)) as pilot:
-                await pilot.pause()
-                rendered = "\n".join(
-                    line.text for line in pilot.app.query_one("#chat", RichLog).lines
-                )
-                assert PROFILE_QUESTION in rendered and "чтобы открыть профиль" in rendered
-                assert "README.md" in rendered and "Цитаты" in rendered
-            assert [request["input"] for request in requests] == [[PUBLIC_QUERY]]
-        assert [purpose for purpose, _ in calls] == ["help_route", "help_answer", "help_verify"]
-        assert calls[0][1] == {"message": PROFILE_QUESTION, "history": history}
-        assert service.store.token_usage()["input_tokens"] == 13
-        assert service.store.token_usage()["output_tokens"] == 2
-        assert "PRIVATE" not in service.store.logs()
-
-    with TemporaryDirectory() as directory:
-        asyncio.run(flow(directory))
 
 
 def test_help_follow_up_uses_ordinary_dialogue_only_to_resolve_the_topic():

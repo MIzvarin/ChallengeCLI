@@ -1,12 +1,10 @@
 """Memory commands render readable Russian text, never stored JSON objects."""
 
-import asyncio
 import json
 import tempfile
 import unittest
 
 from test_memory import NOW, error, extract, facts, fixture, operation
-from textual.widgets import Input, RichLog
 
 from fitagent.memory_display import (
     ARCHIVE_ERROR,
@@ -15,7 +13,6 @@ from fitagent.memory_display import (
     display_history,
     display_value,
 )
-from fitagent.ui import FitAgentApp
 
 
 def test_value_text_preserves_numbers_units_and_qualifiers_without_json():
@@ -162,45 +159,6 @@ def test_empty_history_is_readable():
 def test_corrupt_archive_is_not_dumped_to_the_user():
     record = {"id": 1, "created_at": NOW.isoformat(), "facts": "PRIVATE_SECRET broken JSON"}
     assert error(lambda: display_archives([record])) == ARCHIVE_ERROR
-
-
-async def human_history_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        extract(client, operation())
-        service.answer("Не люблю брокколи")
-        fact_id = facts(service)[0]["id"]
-        extract(client, operation("Люблю брокколи", fact_id=fact_id))
-        service.answer("Люблю брокколи")
-        client.generate.reset_mock()
-        client.generate_structured.reset_mock()
-        client.generate_safety.reset_mock()
-        app = FitAgentApp(service)
-        async with app.run_test(size=(100, 40)) as pilot:
-            await pilot.pause()
-            chat = app.query_one("#chat", RichLog)
-            for _ in range(80):
-                chat.write("Предыдущее сообщение")
-            await pilot.pause()
-            chat.scroll_home(animate=False, force=True)
-            await pilot.pause()
-            assert not chat.is_vertical_scroll_end
-            app.query_one("#question", Input).value = f"/memory history {fact_id}"
-            await pilot.press("enter")
-            await pilot.pause()
-            assert chat.is_vertical_scroll_end
-            text = "\n".join(line.text for line in chat.lines)
-            assert f"Журнал изменений факта №{fact_id}" in text
-            assert "Было: Не люблю брокколи" in text and "Стало: Люблю брокколи" in text
-            assert not any(key in text for key in ('"text"', '"quantity"', '"qualifier"'))
-            assert "Проверка завершена" not in text
-            client.generate.assert_not_called()
-            client.generate_structured.assert_not_called()
-            client.generate_safety.assert_not_called()
-
-
-def test_history_command_renders_readable_text_without_json_or_a_test_completion_banner():
-    asyncio.run(human_history_flow())
 
 
 def load_tests(loader, tests, pattern):

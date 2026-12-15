@@ -25,8 +25,8 @@ QUESTIONS = (
     (
         "Для чего нужен ключ подключения и какая модель используется для обычных ответов?",
         (
-            {"README.md": "opencode_api_key нужен для необязательных команд"},
-            {"README.md": "qwen3 4b обрабатывает чат"},
+            {"README.md": "opencode_api_key нужен для обращения к моделям"},
+            {"README.md": "deepseek v4.1 flash обрабатывает чат"},
         ),
     ),
     (
@@ -37,9 +37,7 @@ QUESTIONS = (
         "Какая команда показывает график расхода токенов?",
         (
             {
-                "README.md": "/tokens — отдельное окно с графиком",
-                "fitagent/TokensScreen.md": "отдельное окно /tokens для анализа расхода",
-                "fitagent/FitAgentApp.md": "/tokens открывает tokensscreen с накопленным расходом",
+                "README.md": "/tokens — статистика расхода токенов",
             },
         ),
     ),

@@ -1,7 +1,5 @@
 """Actual API token usage, durable totals and the inline TUI; no paid requests."""
 
-import asyncio
-import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -10,18 +8,12 @@ from threading import Event
 from unittest.mock import patch
 
 import httpx
-from rich.text import Text
-from support import EMPTY_TURN, safe_response, seed_accepted_goal
-from test_memory import responses_reply
-from textual.widgets import Input, RichLog, Static
 
 from fitagent.domain import validate_profile
-from fitagent.logs import LogsPanel
 from fitagent.provider import ModelClient
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
 from fitagent.tokens import api_usage, usage_text
-from fitagent.ui import FitAgentApp
 
 NOW = datetime(2026, 11, 11, tzinfo=timezone.utc)
 
@@ -206,150 +198,6 @@ def test_legacy_usage_and_invalid_numbers():
         assert api_usage({"usage": invalid})["input_tokens"] is None
         assert api_usage(invalid)["output_tokens"] is None
     assert api_usage({"usage": {"prompt_cache_hit_tokens": 12}})["cached_tokens"] == 12
-
-
-async def panel_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        seed_accepted_goal(service)
-        app = FitAgentApp(service)
-        with patch("fitagent.provider.httpx.Client") as factory:
-            transport = factory.return_value.__enter__.return_value
-
-            def post(url, **kwargs):
-                payload = kwargs["json"]
-                if "messages" in payload:
-                    return reply()
-                properties = payload["text"]["format"]["schema"]["properties"]
-                if "operations" in properties:
-                    return responses_reply(
-                        EMPTY_TURN, usage={"input_tokens": 10, "output_tokens": 2}
-                    )
-                if "action" in properties:
-                    return responses_reply(
-                        json.dumps(
-                            {"action": "continue", "question": "", "plan": "", "criterion": ""}
-                        )
-                    )
-                messages = payload["input"]
-                return responses_reply(
-                    safe_response(messages, json.loads(messages[-1]["content"])["stage"])
-                )
-
-            transport.post.side_effect = post
-            async with app.run_test(size=(80, 24)) as pilot:
-                await pilot.pause()
-                panel = app.query_one(LogsPanel)
-                field = app.query_one("#question", Input)
-                assert not panel.display
-                field.value = "/logs"
-                await pilot.press("enter")
-                assert panel.display and len(app.screen_stack) == 1
-                field.value = "Как тренироваться?"
-                await pilot.press("enter")
-                await app.workers.wait_for_complete()
-                await pilot.pause()
-                counts = str(panel.query_one("#token-counts", Static).renderable)
-                assert "контекст: 100" in counts and "ответ: 20" in counts
-                assert "всего: 822" in counts
-                sent = transport.post.call_args_list[3].kwargs["json"]["messages"]
-                assert "ПОЛНЫЕ ДАННЫЕ" in sent[0]["content"]
-                assert "Как тренироваться?" in sent[1]["content"]
-                assert not field.disabled
-                assert "api_usage" not in "\n".join(
-                    line.text for line in panel.query_one("#events", RichLog).lines
-                )
-                # The timer refreshes new events without reopening the panel.
-                store.event("facts_read", {"fact_ids": [42]}, NOW)
-                await pilot.pause(2.1)
-                assert "Факты прочитаны в контекст" in "\n".join(
-                    line.text for line in panel.query_one("#events", RichLog).lines
-                )
-                await pilot.press("ctrl+l")
-                assert not panel.display
-                await pilot.press("ctrl+l")
-                assert panel.display
-                field.value = "/clear"
-                await pilot.press("enter")
-                await pilot.pause()
-                assert len(app.screen_stack) == 1
-                counts = str(panel.query_one("#token-counts", Static).renderable)
-                assert "всего: 0" in counts and "контекст: 100" not in counts
-
-
-def test_inline_panel_updates_and_toggles_without_blocking_chat():
-    asyncio.run(panel_flow())
-
-
-async def panel_error_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            with patch.object(store, "token_usage", side_effect=OSError("TEST_SECRET")):
-                app.action_logs()
-                panel = app.query_one(LogsPanel)
-                text = str(panel.query_one("#token-counts", Static).renderable)
-                assert "Не удалось загрузить" in text and "проверьте доступ" in text
-                assert "TEST_SECRET" not in text
-                assert not app.query_one("#question", Input).disabled
-            panel.refresh_logs()
-            text = str(panel.query_one("#token-counts", Static).renderable)
-            assert "всего: 0" in text
-
-
-def test_panel_storage_error_is_safe_and_recoverable():
-    asyncio.run(panel_error_flow())
-
-
-async def separated_panel_flow():
-    for width, height in ((80, 24), (140, 45)):
-        with tempfile.TemporaryDirectory() as directory:
-            store, client, service = fixture(directory)
-            store.event(
-                "api_usage", {"purpose": "answer", "input_tokens": 100, "output_tokens": 20}, NOW
-            )
-            for index in range(80):
-                store.event("facts_read", {"fact_ids": [index + 1]}, NOW)
-            app = FitAgentApp(service)
-            async with app.run_test(size=(width, height)) as pilot:
-                await pilot.pause()
-                app.action_logs()
-                await pilot.pause()
-                panel = app.query_one(LogsPanel)
-                counts = panel.query_one("#token-counts", Static)
-                events = panel.query_one("#events", RichLog)
-                assert counts.border_title == "Расход токенов"
-                assert events.border_title == "Лента событий"
-                assert counts.styles.border_top[0] == "round"
-                assert events.styles.border_top[0] == "solid"
-                background = counts.styles.background
-                assert background.r == background.g == background.b
-                assert background != events.styles.background
-                summary = counts.renderable
-                assert isinstance(summary, Text)
-                for word in ("За переписку", "100", "20", "всего: 120"):
-                    offset = summary.plain.index(word)
-                    assert summary.get_style_at_offset(app.console, offset).bold
-                region = counts.region
-                assert region.bottom <= events.region.y
-                assert events.region.bottom <= panel.region.bottom
-                assert events.max_scroll_y > 0
-                events.scroll_to(y=0, animate=False, immediate=True)
-                await pilot.pause()
-                panel.refresh_logs()
-                await pilot.pause()
-                # Unchanged refresh does not reset the reader's position.
-                assert events.scroll_y == 0
-                assert counts.region == region
-                assert counts.renderable == summary
-                assert events.virtual_size.width <= events.scrollable_content_region.width
-                assert not app.query_one("#question", Input).disabled
-
-
-def test_token_summary_is_emphasized_and_stays_above_scrollable_events():
-    asyncio.run(separated_panel_flow())
 
 
 def load_tests(loader, tests, pattern):

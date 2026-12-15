@@ -1,16 +1,12 @@
 """Readable refusals distinguish a known risk from a failed check. No external API."""
 
-import asyncio
-import json
 import tempfile
 import unittest
 
-from support import allow_goal_continue, safe_response, safety_json, seed_accepted_goal
+from support import safe_response, safety_json
 from test_memory import error, fixture
-from textual.widgets import Input, RichLog
 
 from fitagent.safety_schema import SAFETY_ERROR
-from fitagent.ui import FitAgentApp
 
 REASON = "Арахис может вызвать аллергическую реакцию: вы сообщили об аллергии на него."
 
@@ -100,37 +96,6 @@ def test_warning_still_returns_an_answer_instead_of_a_refusal():
         assert "Предупреждение безопасности: Дозировка пока неизвестна." in response
         assert "Не могу" not in response
         assert "предупреждение" in store.activity_logs()
-
-
-async def readable_refusal_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        seed_accepted_goal(service)
-        allow_goal_continue(client)
-
-        def blocked(messages, stage):
-            value = json.loads(safe_response(messages, stage))
-            value.update(status="block", description=REASON)
-            for check in value["checks"]:
-                check["status"] = "block"
-            return json.dumps(value)
-
-        client.generate_safety.side_effect = blocked
-        app = FitAgentApp(service)
-        async with app.run_test(size=(100, 40)) as pilot:
-            await pilot.pause()
-            app.ask("Хочу перекус с арахисом")
-            await app.workers.wait_for_complete()
-            await pilot.pause()
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Не могу выполнить эту просьбу" in text and "Причина:" in text
-            assert "аллергическую реакцию" in text and "безопасный вариант" in text
-            assert "Запрос заблокирован проверкой безопасности" not in text
-            assert not app.busy and not app.query_one("#question", Input).disabled
-
-
-def test_tui_shows_a_readable_reason_and_keeps_input_available():
-    asyncio.run(readable_refusal_flow())
 
 
 def load_tests(loader, tests, pattern):

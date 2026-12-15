@@ -1,6 +1,5 @@
 """Base activity messages stay safe, without changing the audit or billing."""
 
-import asyncio
 import contextlib
 import io
 import json
@@ -9,18 +8,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from test_memory import NOW, fixture, operation
 from test_topics import active, checkpoint_reply, route
-from textual.widgets import RichLog
 
 from fitagent.activity import format_activity
-from fitagent.cli import main
-from fitagent.logs import LogsPanel
+from fitagent.maintenance import main
 from fitagent.storage import Storage
-from fitagent.ui import FitAgentApp
 
 
 def activities(store):
@@ -258,7 +253,7 @@ def test_fitagent_logs_command_matches_public_view_and_errors_are_russian():
         activities(store)
         env = dict(os.environ, FITAGENT_DATA_DIR=directory, OPENCODE_API_KEY="TEST_ONLY")
         result = subprocess.run(
-            [str(Path(sys.executable).with_name("fitagent")), "logs"],
+            [sys.executable, "-m", "fitagent.maintenance", "logs"],
             env=env,
             capture_output=True,
             text=True,
@@ -267,8 +262,8 @@ def test_fitagent_logs_command_matches_public_view_and_errors_are_russian():
         assert result.returncode == 0 and result.stdout.strip() == store.activity_logs()
         assert "PRIVATE_SECRET" not in result.stdout and not result.stderr
         with (
-            patch("fitagent.cli.Storage", return_value=store),
-            patch("fitagent.cli.load_dotenv"),
+            patch("fitagent.maintenance.Storage", return_value=store),
+            patch("fitagent.maintenance.load_dotenv"),
             patch("sys.argv", ["fitagent", "logs"]),
         ):
             with patch.object(store, "activity_logs", side_effect=OSError("PRIVATE_SECRET")):
@@ -282,35 +277,6 @@ def test_fitagent_logs_command_matches_public_view_and_errors_are_russian():
                         raise AssertionError("Expected a safe CLI exit")
                 assert "Не удалось загрузить журнал" in output.getvalue()
                 assert "PRIVATE_SECRET" not in output.getvalue()
-
-
-async def safe_panel_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            with patch.object(store, "activity_logs", side_effect=OSError("PRIVATE_SECRET")):
-                app.action_logs()
-                panel = app.query_one(LogsPanel)
-                error_text = str(panel.query_one("#token-counts").renderable)
-                assert "Не удалось загрузить журнал" in error_text
-                assert "PRIVATE_SECRET" not in error_text
-            activities(store)
-            store.event(
-                "fact_changed", {"action": "replaced", "fact_id": 9, "previous_fact_id": 6}, NOW
-            )
-            store.event("fact_changed", {"action": "confirmed", "fact_id": 9}, NOW)
-            panel.refresh_logs()
-            await pilot.pause()
-            text = "\n".join(line.text for line in panel.query_one("#events", RichLog).lines)
-            assert "Checkpoint подключён" in text and "PRIVATE_SECRET" not in text
-            assert "Факт №9 обновлён" in text
-            assert "Актуальность факта подтверждена  №9" in text
-
-
-def test_public_log_panel_error_is_safe_and_recoverable():
-    asyncio.run(safe_panel_flow())
 
 
 def load_tests(loader, tests, pattern):

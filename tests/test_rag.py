@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import httpx
 
-from fitagent.cli import main
+from fitagent.maintenance import main
 from fitagent.rag_benchmark import QUESTIONS, compare_indexes, validate_questions
 from fitagent.rag_chunks import CHUNK_SIZE, OVERLAP, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL, embed_texts
@@ -199,7 +199,9 @@ def test_comparison_accepts_the_readme_answer_about_goal_history():
 def test_comparison_ignores_formatting_changes_in_readme_answers():
     root = Path(__file__).resolve().parents[1]
     documents = read_documentation(root)
-    documents["README.md"] = documents["README.md"].replace("Qwen3 4B", "`Qwen3 4B`")
+    documents["README.md"] = documents["README.md"].replace(
+        "DeepSeek V4.1 Flash", "`DeepSeek V4.1 Flash`"
+    )
     validate_questions(documents)
 
     answer = {
@@ -207,8 +209,8 @@ def test_comparison_ignores_formatting_changes_in_readme_answers():
         "first_line": 1,
         "last_line": 2,
         "text": (
-            "`OPENCODE_API_KEY` **нужен для необязательных команд**.\n\n"
-            "`Qwen3 4B` обрабатывает чат."
+            "`OPENCODE_API_KEY` **нужен для обращения к моделям**.\n\n"
+            "`DeepSeek V4.1 Flash` обрабатывает чат."
         ),
         "vector": (1.0, 0.0),
     }
@@ -233,8 +235,8 @@ def test_comparison_requires_both_fragments_in_the_top_three():
     with patch("fitagent.rag_benchmark.QUESTIONS", ((question, evidence),)):
         with redirect_stdout(io.StringIO()):
             assert compare_indexes(indexes, [(1.0, 0.0)]) == {"fixed": 1, "markdown": 0}
-    question, evidence = QUESTIONS[4]
-    alternative_source = "fitagent/TokensScreen.md"
+    question, evidence = QUESTIONS[0]
+    alternative_source = "fitagent/Storage.md"
     alternative = {
         **complete,
         "source": alternative_source,
@@ -347,7 +349,10 @@ def test_cli_checks_index_destination_before_requests():
             (wrong_column_type, "Структура rag.sqlite3 не поддерживается"),
             ("~fitagent_rag_unknown_test_user/data", "Не удалось определить домашнюю папку"),
         )
-        with patch("fitagent.cli.load_dotenv"), patch("fitagent.rag_cli.embed_texts") as request:
+        with (
+            patch("fitagent.maintenance.load_dotenv"),
+            patch("fitagent.rag_cli.embed_texts") as request,
+        ):
             for path, message in cases:
                 errors = io.StringIO()
                 env = {
@@ -406,7 +411,7 @@ def test_cli_builds_compares_and_preserves_indexes_on_api_and_sqlite_failures():
             },
             clear=True,
         ),
-        patch("fitagent.cli.load_dotenv"),
+        patch("fitagent.maintenance.load_dotenv"),
         patch(
             "fitagent.rag_cli.httpx.Client",
             side_effect=lambda **kw: factory(transport=transport, **kw),

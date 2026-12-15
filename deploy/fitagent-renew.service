@@ -1,0 +1,6 @@
+[Unit]
+Description=Renew FitAgent IP certificate
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/opt/fitagent-certbot/bin/certbot renew --cert-name 109.120.178.182 --quiet --deploy-hook "/usr/bin/systemctl reload nginx"

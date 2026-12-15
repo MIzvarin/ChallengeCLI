@@ -1,6 +1,5 @@
 """Automatic topic branches, scoped facts and checkpoints; mocked API only."""
 
-import asyncio
 import copy
 import json
 import sqlite3
@@ -22,13 +21,11 @@ from test_memory import (
     real_client,
     responses_reply,
 )
-from textual.widgets import Input, RichLog
 
 from fitagent.memory_schema import MEMORY_ERROR
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
 from fitagent.topic_schema import TURN_SCHEMA
-from fitagent.ui import FitAgentApp
 
 
 def route(
@@ -592,48 +589,6 @@ def test_legacy_fact_migration_preserves_values_sources_and_clarifications():
         assert Storage(directory).chat_messages() == []
         client.generate.assert_not_called()
         client.generate_structured.assert_not_called()
-
-
-async def topic_ui_flow():
-    from support import allow_goal_continue, seed_accepted_goal
-
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        seed_accepted_goal(service)
-        allow_goal_continue(client)
-        route(client, title="Меню")
-        service.answer("Меню")
-        menu = active(service)
-        route(client, action="switch", title="Тренировки [red]")
-        app = FitAgentApp(service)
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            app.query_one("#question", Input).value = "Тренировки"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Новая тема: Тренировки [red]" in text
-            route(client, action="resume", topic_id=menu)
-            app.query_one("#question", Input).value = "Вернёмся к меню"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Возвращаемся к теме: Меню" in text
-            app.query_one("#question", Input).value = "/resume 1"
-            await pilot.press("enter")
-            await pilot.pause()
-            assert active(service) == menu
-        calls = client.generate_structured.call_count
-        app = FitAgentApp(FitnessService(Storage(directory), client, clock=lambda: NOW))
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Новая тема: Тренировки [red]" in text and "Возвращаемся к теме: Меню" in text
-        assert client.generate_structured.call_count == calls
-
-
-def test_live_and_restored_topic_markers_without_manual_switch_commands():
-    asyncio.run(topic_ui_flow())
 
 
 def test_checkpoint_requests_are_included_in_durable_token_totals():

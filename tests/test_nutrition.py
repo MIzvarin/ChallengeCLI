@@ -2,11 +2,10 @@
 
 import copy
 import json
-import os
 import tempfile
 import unittest
 from decimal import Decimal
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from support import EMPTY_TURN, safe_response, seed_accepted_goal
 from test_fitagent import NOW, fixture, profile
@@ -630,27 +629,6 @@ def test_request_block_stops_before_catalog_and_pending_critical_change_never_cr
         service.chat("Аллергий больше нет. Меню на день для готовки")
         catalog.search.assert_not_called()
         catalog.cart_link.assert_not_called()
-
-
-def test_cli_wires_anonymous_nutrition_without_network_on_startup():
-    from fitagent.cli import main
-    from fitagent.vkusvill import VkusvillClient
-
-    with tempfile.TemporaryDirectory() as directory:
-        with (
-            patch("sys.argv", ["fitagent"]),
-            patch.dict(os.environ, {"FITAGENT_DATA_DIR": directory, "OPENCODE_API_KEY": ""}),
-            patch("fitagent.cli.load_dotenv"),
-            patch("fitagent.ui.FitAgentApp") as app,
-            patch("httpx.Client") as network,
-        ):
-            main()
-            service = app.call_args.args[0]
-            app.return_value.run.assert_called_once_with()
-            assert isinstance(service.nutrition, NutritionShopping)
-            assert isinstance(service.nutrition.catalog, VkusvillClient)
-            assert "рождения" in service.start_chat()
-            network.assert_not_called()
 
 
 def load_tests(loader, tests, pattern):

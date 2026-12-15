@@ -1,22 +1,17 @@
 """Warnings and check failures are visible in public logs; successful checks stay hidden."""
 
-import asyncio
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 from support import safe_response
 from test_memory import NOW, error, fixture
-from textual.widgets import RichLog
 
 from fitagent.activity import SAFETY_STAGES, format_activity
-from fitagent.logs import LogsPanel
 from fitagent.storage import Storage
-from fitagent.ui import FitAgentApp
 
 
 def check_events(store):
@@ -154,7 +149,7 @@ def test_cli_shows_saved_check_warnings_and_failures_without_api_requests():
         check_events(store)
         before = store.token_usage(include_history=True)
         result = subprocess.run(
-            [str(Path(sys.executable).with_name("fitagent")), "logs"],
+            [sys.executable, "-m", "fitagent.maintenance", "logs"],
             env=dict(os.environ, FITAGENT_DATA_DIR=directory, OPENCODE_API_KEY="TEST_ONLY"),
             capture_output=True,
             text=True,
@@ -164,32 +159,6 @@ def test_cli_shows_saved_check_warnings_and_failures_without_api_requests():
         assert result.stdout.strip() == store.activity_logs()
         assert "PRIVATE" not in result.stdout
         assert store.token_usage(include_history=True) == before
-
-
-async def visible_checks_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(100, 40)) as pilot:
-            await pilot.pause()
-            app.action_logs()
-            panel = app.query_one(LogsPanel)
-            assert panel.display
-            check_events(store)
-            panel.refresh_logs()
-            await pilot.pause()
-            log = panel.query_one("#events", RichLog)
-            text = "\n".join(line.text for line in log.lines)
-            assert "Проверка безопасности" in text
-            assert "Ошибка проверки безопасности" in text
-            assert "Ошибка проверки памяти" in text
-            assert "PRIVATE_SECRET" not in text
-            client.generate.assert_not_called()
-            client.generate_safety.assert_not_called()
-
-
-def test_inline_log_panel_refreshes_check_warnings_and_failures():
-    asyncio.run(visible_checks_flow())
 
 
 def load_tests(loader, tests, pattern):

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Called by a forced SSH command. Only accept immutable image digests from this repository.
+set -euo pipefail
+cd /opt/fitagent
+umask 077
+exec 9>.release-lock
+flock -w 300 9
+export DOCKER_CONFIG
+DOCKER_CONFIG=$(mktemp -d)
+trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+if [[ $# == 1 && $1 == local-* && $(id -u) == 0 ]]; then
+    IMAGE="fitagent:$1"
+else
+    read -r digest
+    read -r actor
+    [[ $digest =~ ^sha256:[0-9a-f]{64}$ && $actor =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
+    IMAGE="ghcr.io/mizvarin/challengecli@$digest"
+    docker login ghcr.io -u "$actor" --password-stdin
+    docker pull "$IMAGE"
+fi
+export IMAGE
+previous=$(cat current 2>/dev/null || true)
+docker compose up -d --wait db
+docker compose run --rm --no-deps api alembic upgrade head
+if docker compose up -d --no-deps --wait --wait-timeout 90 api &&
+   curl -fsS --max-time 10 http://127.0.0.1:8000/api/health &&
+   curl -fsS --max-time 10 http://127.0.0.1:8000/ >/dev/null; then
+    echo "$IMAGE" > current.new
+    mv current.new current
+    exit 0
+fi
+echo 'Сервис не прошёл проверку после обновления.' >&2
+if [[ -n "$previous" && "$previous" != "$IMAGE" ]]; then
+    IMAGE="$previous" docker compose up -d --no-deps --wait --wait-timeout 90 api
+fi
+exit 1

@@ -1,6 +1,5 @@
 """Full reset is tested only against temporary, disposable databases."""
 
-import asyncio
 import sqlite3
 import tempfile
 import unittest
@@ -11,13 +10,11 @@ from unittest.mock import Mock, patch
 
 import httpx
 from support import EMPTY_TURN, safe_response
-from textual.widgets import Input, RichLog
 
 from fitagent.domain import validate_profile
 from fitagent.provider import ModelClient
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
-from fitagent.ui import FitAgentApp
 
 NOW = datetime(2026, 11, 10, tzinfo=timezone.utc)
 TABLES = ("profiles", "goals", "messages", "changes", "summaries", "events")
@@ -116,60 +113,6 @@ def test_new_session_is_used_by_transport():
             sent_id = transport.post.call_args.kwargs["headers"]["x-opencode-session"]
             assert sent_id == store.session_id() != old_session
             assert client.key == "test-key"
-
-
-async def tui_clear_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service, profile = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(100, 35)) as pilot:
-            await pilot.pause()
-            root = app.screen
-            log = root.query_one("#chat", RichLog)
-            log.write("OLD_VISIBLE_MESSAGE")
-            field = root.query_one("#question", Input)
-            for _ in range(2):
-                old_session = client.session_id
-                field.value = "/clear"
-                await pilot.press("enter")
-                await pilot.pause()
-                assert len(app.screen_stack) == 1
-                assert client.session_id != old_session
-                assert store.latest("profiles") is None
-                assert service.onboarding.state()["answers"] == {}
-                assert not client.generate.called
-                assert not field.value
-                assert "OLD_VISIBLE_MESSAGE" not in "\n".join(line.text for line in log.lines)
-                # Populate a new profile without touching the API, then exercise /clear again.
-                service.save(profile)
-                await pilot.pause()
-
-
-def test_tui_clear_command():
-    asyncio.run(tui_clear_flow())
-
-
-async def tui_clear_error_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service, profile = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(100, 35)) as pilot:
-            await pilot.pause()
-            old_session = client.session_id
-            with patch.object(store, "clear", side_effect=OSError("SECRET technical failure")):
-                app.query_one("#question", Input).value = "/clear"
-                await pilot.press("enter")
-                await pilot.pause()
-            assert len(app.screen_stack) == 1
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Не удалось очистить данные" in text
-            assert "SECRET" not in text
-            assert store.latest("profiles")
-            assert client.session_id == old_session
-
-
-def test_tui_clear_error():
-    asyncio.run(tui_clear_error_flow())
 
 
 def load_tests(loader, tests, pattern):

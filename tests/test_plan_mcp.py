@@ -18,7 +18,7 @@ from test_goal_workflow import prepared
 from test_memory import extract, operation
 from test_nutrition import DIET, NONE, ROUTE, attach, raw_product
 
-from fitagent.cli import build_service
+from fitagent.maintenance import build_service
 from fitagent.nutrition_schema import UNMAPPED_TERM
 from fitagent.plan_mcp import ERROR, NAME, PROFILE_ERROR, request_plan, serve, tool_call
 from fitagent.tokens import collect_usage
@@ -376,7 +376,7 @@ def test_mcp_init_errors_leave_stdout_empty_and_hide_configuration():
         invalid_directory.touch()
         for data_dir in ("/dev/null", str(invalid_directory)):
             result = subprocess.run(
-                [str(Path(sys.executable).with_name("fitagent")), "mcp"],
+                [sys.executable, "-m", "fitagent.maintenance", "mcp"],
                 env=dict(os.environ, FITAGENT_DATA_DIR=data_dir),
                 input="",
                 capture_output=True,

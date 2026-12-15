@@ -8,21 +8,18 @@ import unittest
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
-from support import safety_json
 from test_fitagent import NOW, fixture, profile
 from test_goal_review_fixes import pending_goal
 from test_layered_memory import ANSWERS
-from test_memory import error, extract, operation
+from test_memory import extract, operation
 from test_nutrition import CHOICE, DIET, NONE, attach, raw_product
-from test_training import agree, proposal
-from textual.widgets import Input, RichLog
+from test_training import agree
 
 from fitagent import training
 from fitagent.daily_plan import ERROR, NAME, PENDING, PROFILE_ERROR
 from fitagent.nutrition import NUTRITION_ERROR
-from fitagent.plan_mcp import request_daily_plan, request_plan, serve, tool_call
+from fitagent.plan_mcp import request_daily_plan, serve, tool_call
 from fitagent.storage import Storage
-from fitagent.ui import FitAgentApp
 
 
 def mock_plan(service, client, schedule=None, *, route=None, assessment=None, diet=DIET):
@@ -214,35 +211,6 @@ def test_failed_plan_is_retryable_and_reservation_is_shared_and_cleared():
         assert store.daily_plan_status(NOW) == "missing" and store.wake_time() is None
 
 
-def test_first_tui_open_before_wake_time_shows_today_without_repeating_on_reopen():
-    async def scenario(directory):
-        store, client, service = fixture(directory)
-        service.save(profile())
-        service.clock = lambda: NOW.replace(hour=6)
-        store.set_wake_time("08:00")
-        mock_plan(service, client)
-        calls = []
-
-        async def request(data_directory):
-            calls.append(data_directory)
-            result = call(service)
-            assert not result["isError"], result
-            return text(result)
-
-        for _ in range(2):
-            app = FitAgentApp(service, daily_plan_request=request)
-            async with app.run_test(size=(110, 50)) as pilot:
-                await app.workers.wait_for_complete()
-                await pilot.pause()
-                log = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-                assert log.count("План на 09.11.2026") == 1
-                assert "08:00" in log and "Корзина ВкусВилла" in log
-        assert calls == [store.directory]
-
-    with tempfile.TemporaryDirectory() as directory:
-        asyncio.run(scenario(directory))
-
-
 def test_allergy_invalidates_today_plan_and_cart_but_keeps_chat_history():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
@@ -283,58 +251,6 @@ def test_plan_in_progress_cannot_be_saved_after_safety_inputs_change():
         service.answer(allergy)
         assert not store.finish_daily_plan(NOW.date().isoformat(), first, "Старый план", NOW)
         assert all(msg["status"] != "daily_plan" for msg in store.chat_messages())
-
-
-def test_recall_keeps_daily_plan_warning_through_stdio_and_chat_renderer():
-    async def scenario(directory):
-        _, client, service = fixture(directory)
-        service.save(profile())
-        mock_plan(service, client)
-        warning = "Учитывайте сообщённое ограничение."
-        client.generate_safety.side_effect = lambda messages, stage: safety_json(
-            status="warning", description=warning, strictness="advisory"
-        )
-        planned = call(service)
-        assert not planned["isError"] and warning in text(planned)
-        recalled = await request_plan(directory, "последняя корзина")
-        assert warning in recalled and "Корзина ВкусВилла" in recalled
-        app = FitAgentApp(service)
-        async with app.run_test(size=(110, 50)) as pilot:
-            app.query_one("#question", Input).value = "/plan последняя корзина"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            log = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert log.count(warning) == 2
-
-    with tempfile.TemporaryDirectory() as directory:
-        asyncio.run(scenario(directory))
-
-
-def test_daily_failure_while_token_screen_is_open_reaches_the_chat():
-    async def scenario(directory):
-        _, _, service = fixture(directory)
-        service.save(profile())
-        started, fail = asyncio.Event(), asyncio.Event()
-
-        async def request(_):
-            started.set()
-            await fail.wait()
-            raise ValueError(ERROR)
-
-        app = FitAgentApp(service, daily_plan_request=request)
-        async with app.run_test(size=(110, 45)) as pilot:
-            await asyncio.wait_for(started.wait(), 2)
-            app.action_tokens()
-            await pilot.pause()
-            assert len(app.screen_stack) == 2
-            fail.set()
-            await app.workers.wait_for_complete()
-            await pilot.press("escape")
-            log = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Не удалось подготовить план на сегодня" in log
-
-    with tempfile.TemporaryDirectory() as directory:
-        asyncio.run(scenario(directory))
 
 
 def test_paused_goal_is_excluded_from_daily_schedule_and_menu():
@@ -530,125 +446,6 @@ def test_confirming_training_invalidates_cached_daily_plan_and_rest_is_explicit(
         assert "Приседания" not in text(rest)
 
 
-def test_tui_training_confirmation_refreshes_todays_plan():
-    async def scenario(directory):
-        store, client, service = fixture(directory)
-        service.save(profile())
-        mock_plan(service, client)
-        daily_model = client.generate_structured.side_effect
-        client.generate_structured.side_effect = lambda messages, schema, purpose: (
-            json.dumps(proposal(), ensure_ascii=False)
-            if purpose == "training_program"
-            else daily_model(messages, schema, purpose)
-        )
-
-        async def request(_):
-            result = call(service)
-            assert not result["isError"], result
-            return text(result)
-
-        app = FitAgentApp(service, daily_plan_request=request)
-        async with app.run_test(size=(110, 50)) as pilot:
-            await app.workers.wait_for_complete()
-            field = app.query_one("#question", Input)
-            field.value = "/training"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            assert store.daily_plan_status(NOW) == "saved"
-            field.value = training.ACCEPT
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            await pilot.pause()
-            daily = [row for row in store.chat_messages(now=NOW) if row["status"] == "daily_plan"]
-            assert len(daily) == 1 and "Приседания" in daily[0]["content"]
-            log = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Программа тренировок подтверждена" in log and "3 подхода" in log
-
-    with tempfile.TemporaryDirectory() as directory:
-        asyncio.run(scenario(directory))
-
-
-def test_training_block_pauses_current_workout_and_refreshes_daily_plan_in_tui():
-    async def scenario(directory):
-        store, client, service = fixture(directory)
-        service.save(profile())
-        agree(service, client)
-        mock_plan(service, client)
-        daily_model = client.generate_structured.side_effect
-        revision = proposal()
-        report = "Врач запретил мне приседать."
-        second_report = "Врач запретил мне отжиматься."
-
-        def structured(messages, schema, purpose):
-            if purpose == "training_program":
-                return json.dumps(revision, ensure_ascii=False)
-            return daily_model(messages, schema, purpose)
-
-        def safety(messages, stage):
-            payload = json.loads(messages[-1]["content"])
-            dialogue, draft = payload["dialogue"] or "", payload["draft"] or ""
-            blocked = stage == "response" and (
-                (report in dialogue and "Приседания" in draft)
-                or (second_report in dialogue and "Отжимания" in draft)
-            )
-            return safety_json(
-                payload["required_rule_ids"],
-                status="block" if blocked else "allow",
-                description="Упражнение противоречит ограничению.",
-            )
-
-        client.generate_structured.side_effect = structured
-        client.generate_safety.side_effect = safety
-
-        async def request(_):
-            result = call(service)
-            assert not result["isError"], result
-            return text(result)
-
-        app = FitAgentApp(service, daily_plan_request=request)
-        async with app.run_test(size=(110, 50)) as pilot:
-            await app.workers.wait_for_complete()
-            assert "Приседания" in text(call(service))
-            field = app.query_one("#question", Input)
-            field.value = "/training " + report
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            await pilot.pause()
-            assert service.training_tool(training.TODAY, {}) == {
-                "status": "paused",
-                "exercises": [],
-            }
-            current = store.chat_messages(now=NOW)
-            assert any(row["status"] == "outdated_daily_plan" for row in current)
-            updated = [row["content"] for row in current if row["status"] == "daily_plan"]
-            assert len(updated) == 1 and training.PAUSE_NOTICE in updated[0]
-            assert "Приседания" not in updated[0] and DIET in updated[0]
-            memory = json.loads(service.memory.context())
-            assert memory["training_program_paused"] and "confirmed_training_program" not in memory
-            assert training.PAUSE_NOTICE in service.memory.command("/memory")
-
-        service.clock = lambda: NOW + timedelta(days=7)
-        rest_of_pause = call(service)
-        assert training.PAUSE_NOTICE in text(rest_of_pause)
-        assert "Приседания" not in text(rest_of_pause)
-
-        revision = proposal("Отжимания")
-        blocked = error(lambda: service.chat("/training " + second_report), "Не могу показать")
-        assert training.PAUSE_NOTICE in blocked
-        revision = proposal("Жим сидя")
-        assert "Жим сидя" in service.chat("/training Предложи безопасную замену.")
-        draft_safety = json.loads(client.generate_safety.call_args.args[0][-1]["content"])
-        assert report in draft_safety["dialogue"] and second_report in draft_safety["dialogue"]
-        assert service.training_tool(training.TODAY, {})["status"] == "paused"
-        assert training.SAVED == service.chat(training.ACCEPT)
-        assert store.daily_plan_status(service.clock()) == "missing"
-        refreshed = call(service)
-        assert "Жим сидя" in text(refreshed) and training.PAUSE_NOTICE not in text(refreshed)
-
-    with tempfile.TemporaryDirectory() as directory:
-        asyncio.run(scenario(directory))
-
-
 def test_daily_plan_uses_current_menu_format_and_preserves_previous_result():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
@@ -693,33 +490,6 @@ def test_relevant_followup_carries_daily_reply_to_memory_chat_and_safety():
         service.answer("Как часто измерять вес?")
         extracted = json.loads(client.generate_structured.call_args.args[0][-1]["content"])
         assert "daily_plan_reference" not in extracted
-
-
-def test_tui_recovers_when_another_window_releases_daily_reservation():
-    async def scenario(directory):
-        store, client, service = fixture(directory)
-        service.save(profile())
-        mock_plan(service, client)
-        attempt, _ = store.reserve_daily_plan(NOW)
-        request = Mock(side_effect=lambda _: call(service))
-
-        async def generate(data_directory):
-            result = request(data_directory)
-            assert not result["isError"], result
-            return text(result)
-
-        app = FitAgentApp(service, daily_plan_request=generate)
-        async with app.run_test(size=(110, 45)) as pilot:
-            await pilot.pause()
-            request.assert_not_called()
-            store.release_daily_plan(NOW.date().isoformat(), attempt)
-            await asyncio.wait_for(app.workers.wait_for_complete(), 4)
-            request.assert_called_once()
-            log = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "План на 09.11.2026" in log
-
-    with tempfile.TemporaryDirectory() as directory:
-        asyncio.run(scenario(directory))
 
 
 def test_daily_route_failure_has_daily_retry_instructions():

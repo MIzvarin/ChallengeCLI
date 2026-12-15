@@ -8,3 +8,13 @@ __pycache__/
 build/
 dist/
 .fitagent/
+.gradle/
+.kotlin/
+local.properties
+node_modules/
+*.jks
+*.keystore
+*.apk
+
+# Local Codex conversation exports
+codex-session-*.md

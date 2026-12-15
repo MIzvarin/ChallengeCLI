@@ -1,6 +1,5 @@
 """Sticky facts use disposable databases and mocked Go, never a paid endpoint."""
 
-import asyncio
 import copy
 import json
 import sqlite3
@@ -12,7 +11,6 @@ from unittest.mock import Mock, patch
 
 import httpx
 from support import safe_response, safety_json
-from textual.widgets import Input, RichLog
 
 from fitagent.domain import validate_profile
 from fitagent.memory import project
@@ -20,7 +18,6 @@ from fitagent.memory_schema import EXTRACTION_SCHEMA, MEMORY_ERROR, parse_extrac
 from fitagent.provider import DEFAULT_MODEL, MEMORY_URL, ModelClient
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
-from fitagent.ui import FitAgentApp
 
 NOW = datetime(2026, 11, 14, 12, tzinfo=timezone.utc)
 DEFAULT_TOPIC = {
@@ -561,48 +558,6 @@ def test_stale_candidate_and_clear_cannot_restore_deleted_memory_or_replay_turn(
         for table in ("sticky_facts", "fact_sources", "memory_issues", "memory_turns", "messages"):
             with store.connect() as db:
                 assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
-
-
-async def memory_ui_flow():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        extract(client, operation())
-        service.answer("Не люблю брокколи")
-        client.generate.reset_mock()
-        client.generate_structured.reset_mock()
-        number = facts(service)[0]["id"]
-        app = FitAgentApp(service)
-        async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause()
-            field = app.query_one("#question", Input)
-            for command in (
-                "/memory",
-                f"/memory edit {number} Люблю брокколи",
-                "/memory",
-                "/memory delete bad",
-            ):
-                field.value = command
-                await pilot.press("enter")
-                await pilot.pause()
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Люблю брокколи" in text and "положительное целое" in text
-            current = facts(service)[0]["id"]
-            field.value = f"/memory delete {current}"
-            await pilot.press("enter")
-            assert not facts(service)
-            with patch.object(service.memory, "command", side_effect=OSError("TEST_SECRET")):
-                field.value = "/memory"
-                await pilot.press("enter")
-                await pilot.pause()
-            text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "Не удалось открыть или изменить память" in text
-            assert "TEST_SECRET" not in text and not field.disabled
-        client.generate.assert_not_called()
-        client.generate_structured.assert_not_called()
-
-
-def test_memory_commands_in_headless_tui_are_local_and_errors_are_safe():
-    asyncio.run(memory_ui_flow())
 
 
 def test_source_must_be_current_user_quote_not_assistant_or_archive():

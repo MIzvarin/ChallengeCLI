@@ -1,1 +1,1 @@
-"""FitAgent: a local-first terminal fitness companion."""
+"""FitAgent nutrition and training services."""

@@ -1,0 +1,41 @@
+name: fitagent
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 384m
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_USER: fitagent
+      POSTGRES_DB: fitagent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "fitagent"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    image: ${IMAGE:?}
+    restart: unless-stopped
+    mem_limit: 640m
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://fitagent:${POSTGRES_PASSWORD:?}@db/fitagent
+      JWT_SECRET: ${JWT_SECRET:?}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:?}
+      TZ: Europe/Moscow
+    volumes:
+      - ./index:/index:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health',timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+volumes:
+  pgdata:

@@ -1,7 +1,6 @@
 """Measure the 20 synthetic routing cases and exercise FitAgent without external sockets."""
 
 import argparse
-import asyncio
 import errno
 import json
 import os
@@ -14,15 +13,13 @@ from unittest.mock import patch
 
 import httpx
 from dotenv import load_dotenv
-from textual.widgets import Static
 
-from fitagent.cli import ask_documentation, build_service
 from fitagent.documentation_help import NO_ANSWER, UNAVAILABLE
+from fitagent.maintenance import ask_documentation, build_service
 from fitagent.public_help import CLOUD_LABEL, OFFLINE_MODE
 from fitagent.rag_ollama import ollama_index_path
 from fitagent.storage import Storage
 from fitagent.tokens import iter_usage
-from fitagent.ui import FitAgentApp
 
 PUBLIC = (
     ("simple", "/profile"),
@@ -170,11 +167,6 @@ def online():
     print(json.dumps({"summary": dict(totals)}, ensure_ascii=False), flush=True)
 
 
-async def visible_mode(service):
-    async with FitAgentApp(service).run_test(size=(110, 30)) as pilot:
-        assert OFFLINE_MODE in str(pilot.app.query_one("#model-mode", Static).render())
-
-
 def offline():
     connect = socket.create_connection
     blocked = []
@@ -197,14 +189,12 @@ def offline():
         seed_profile(service)
         answer = service.answer("Как часто мне нужно тренироваться?")
         assert answer.strip() and not answer.startswith(CLOUD_LABEL)
-        asyncio.run(visible_mode(service))
     print(
         json.dumps(
             {
                 "offline": {
                     "external_connections_blocked": len(blocked),
                     "local_answer": True,
-                    "visible_mode": OFFLINE_MODE,
                 }
             },
             ensure_ascii=False,

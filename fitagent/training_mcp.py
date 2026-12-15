@@ -109,6 +109,6 @@ async def request_training(directory, name, arguments):
 
 
 if __name__ == "__main__":
-    from fitagent.cli import main
+    from fitagent.maintenance import main
 
     main(["training-mcp"])

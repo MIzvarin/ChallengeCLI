@@ -244,10 +244,18 @@ class DocumentationHelp:
     """Keep guide questions and documentation separate from fitness context and actions."""
 
     def __init__(
-        self, store, client, audit, *, root=SOURCE_ROOT, ollama=None, public_fallback=None
+        self,
+        store,
+        client,
+        audit,
+        *,
+        root=SOURCE_ROOT,
+        ollama=None,
+        public_fallback=None,
+        index_path=None,
     ):
         self.store = store
-        self.path = (
+        self.path = index_path or (
             ollama_index_path(store.directory) if ollama else store.directory / "rag.sqlite3"
         )
         self.client = client

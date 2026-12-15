@@ -11,7 +11,6 @@ import httpx
 from support import EMPTY_TURN, safe_response, safety_json
 from test_fitagent import profile
 
-from fitagent.cli import ask_documentation, build_service
 from fitagent.documentation_help import NO_ANSWER
 from fitagent.local_model import (
     OLLAMA_MODEL,
@@ -19,6 +18,7 @@ from fitagent.local_model import (
     SAFETY_SUMMARY_PURPOSE,
     request_size,
 )
+from fitagent.maintenance import ask_documentation, build_service
 from fitagent.provider import CloudConnectionError
 from fitagent.public_help import CLOUD_LABEL, OFFLINE_MODE
 from fitagent.safety_schema import SAFETY_CONTEXT_ERROR, SAFETY_ERROR
@@ -79,7 +79,7 @@ def test_personal_chat_and_safety_use_loopback_even_when_go_is_selected():
         patch(
             "httpx.Client", side_effect=lambda **kwargs: factory(transport=transport, **kwargs)
         ) as http,
-        patch("fitagent.cli.ModelClient") as cloud,
+        patch("fitagent.maintenance.ModelClient") as cloud,
     ):
         service = build_service(Storage(directory))
         service.save(profile())
@@ -99,7 +99,7 @@ def test_incomplete_or_uncovered_local_safety_reply_cannot_authorize_operation()
         TemporaryDirectory() as directory,
         patch.dict(os.environ, {"FITAGENT_MODEL_PROVIDER": "go"}),
         patch("httpx.Client", side_effect=lambda **kwargs: factory(transport=transport, **kwargs)),
-        patch("fitagent.cli.ModelClient") as cloud,
+        patch("fitagent.maintenance.ModelClient") as cloud,
     ):
         service = build_service(Storage(directory))
         snapshot = {"facts": [], "previous_versions": []}
@@ -235,7 +235,7 @@ def test_failed_local_help_sends_only_canonical_public_input_to_go():
             patch.object(
                 service.documentation_help, "answer", return_value="локальная справка"
             ) as local,
-            patch("fitagent.cli.ModelClient") as cloud,
+            patch("fitagent.maintenance.ModelClient") as cloud,
             patch(
                 "fitagent.public_help.read_documentation",
                 return_value={"README.md": f"# Профиль\n\n- {quote}"},
@@ -257,7 +257,7 @@ def test_offline_setting_skips_cloud_and_catalog():
     with (
         TemporaryDirectory() as directory,
         patch.dict(os.environ, {"OPENCODE_API_KEY": "test-key", "FITAGENT_OFFLINE": "1"}),
-        patch("fitagent.cli.ModelClient") as cloud,
+        patch("fitagent.maintenance.ModelClient") as cloud,
         patch("httpx.Client") as http,
     ):
         service = build_service(Storage(directory))

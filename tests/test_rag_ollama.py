@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 import httpx
 
-from fitagent.cli import build_service, main
 from fitagent.documentation_help import (
     LOCAL_ROUTE_PROMPT,
     NO_ANSWER,
@@ -17,6 +16,7 @@ from fitagent.documentation_help import (
     DocumentationHelp,
 )
 from fitagent.domain import GOAL_MAX_LENGTH
+from fitagent.maintenance import build_service, main
 from fitagent.memory_schema import object_schema, string_schema
 from fitagent.rag_history import _history_context
 from fitagent.rag_local_answer import local_grounded_answer
@@ -99,7 +99,7 @@ def test_ollama_rag_cli_and_chat_use_the_same_local_index_and_retry_invalid_cita
         documents = {"README.md": f"# Профиль\n\n{QUOTE}\n"}
         with (
             patch.dict(os.environ, env, clear=True),
-            patch("fitagent.cli.load_dotenv"),
+            patch("fitagent.maintenance.load_dotenv"),
             patch("fitagent.rag_cli.read_documentation", return_value=documents),
             patch("fitagent.documentation_help.read_documentation", return_value=documents),
             patch("httpx.Client", side_effect=lambda **kw: factory(transport=transport, **kw)),

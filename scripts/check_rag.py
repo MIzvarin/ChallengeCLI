@@ -14,8 +14,8 @@ from time import perf_counter
 
 from dotenv import load_dotenv
 
-from fitagent.cli import build_service
 from fitagent.documentation_help import NO_ANSWER, UNAVAILABLE
+from fitagent.maintenance import build_service
 from fitagent.memory_schema import unique_object, validate_shape
 from fitagent.rag_chunks import corpus_digest, read_documentation
 from fitagent.rag_ollama import (

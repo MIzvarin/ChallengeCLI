@@ -1,4 +1,4 @@
-"""Local MCP stdio server and the TUI's tool client."""
+"""Local MCP stdio server and internal tool client."""
 
 import asyncio
 import json
@@ -16,7 +16,7 @@ from fitagent.safety_schema import SAFETY_CONTEXT_ERROR, SAFETY_ERROR
 from fitagent.vkusvill import PROTOCOL
 
 NAME = "create_nutrition_plan"
-ERROR = "Не удалось составить программу питания. Убедитесь, что Ollama запущена, и повторите /plan."
+ERROR = "Не удалось составить программу питания. Повторите /plan позднее."
 TOOL = {
     "name": NAME,
     "description": "Составить программу питания по текущей цели и памяти FitAgent.",
@@ -222,6 +222,6 @@ async def request_tool(directory, name, arguments, error, *, turn=None, module="
 
 
 if __name__ == "__main__":
-    from fitagent.cli import main
+    from fitagent.maintenance import main
 
     main(["mcp"], from_chat=sys.argv[1:] == ["--chat-turn"])

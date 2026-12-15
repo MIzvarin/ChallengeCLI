@@ -1,21 +1,16 @@
 """MCP activity reaches CLI and TUI without persisting requests or personal data."""
 
-import asyncio
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 from test_fitagent import NOW, fixture, profile
 from test_nutrition import DIET, NONE, ROUTE, attach, raw_product
-from textual.widgets import RichLog
 
 from fitagent.activity import format_activity
-from fitagent.logs import LogsPanel
-from fitagent.ui import FitAgentApp
 
 
 def mcp_events(store):
@@ -49,7 +44,7 @@ def test_mcp_success_records_only_operations_and_counts_and_is_visible_in_cli():
         assert "найдено товаров: 1" in public and "позиций в корзине: 1" in public
         assert "PRIVATE" not in public and "https://" not in public
         result = subprocess.run(
-            [str(Path(sys.executable).with_name("fitagent")), "logs"],
+            [sys.executable, "-m", "fitagent.maintenance", "logs"],
             env=dict(os.environ, FITAGENT_DATA_DIR=directory, OPENCODE_API_KEY=""),
             capture_output=True,
             text=True,
@@ -136,36 +131,6 @@ def test_mcp_log_metadata_is_allowlisted_and_never_renders_arbitrary_text():
             }
         )
         assert rendered and "PRIVATE" not in rendered
-
-
-async def mcp_panel_flow():
-    for unavailable in (False, True):
-        with tempfile.TemporaryDirectory() as directory:
-            store, client, service = fixture(directory)
-            service.save(profile())
-            catalog = attach(service, client)
-            if unavailable:
-                catalog.search.side_effect = ValueError("PRIVATE")
-            app = FitAgentApp(service)
-            async with app.run_test(size=(120, 40)) as pilot:
-                await pilot.pause()
-                app.action_logs()
-                app.ask("Меню на день для готовки")
-                await app.workers.wait_for_complete()
-                await pilot.pause()
-                panel = app.query_one(LogsPanel)
-                text = "\n".join(line.text for line in panel.query_one("#events", RichLog).lines)
-                assert "MCP ВкусВилла" in text
-                if unavailable:
-                    assert "Ошибка MCP ВкусВилла" in text
-                    assert "Корзина ВкусВилла не собрана" in text
-                else:
-                    assert "создание ссылки на корзину" in text
-                assert "PRIVATE" not in text
-
-
-def test_mcp_operations_and_fallback_are_visible_in_tui():
-    asyncio.run(mcp_panel_flow())
 
 
 def load_tests(loader, tests, pattern):

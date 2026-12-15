@@ -1,27 +1,21 @@
 """Application regression tests, including a headless TUI. Never use the real API."""
 
-import asyncio
 import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
-from support import EMPTY_TURN, allow_goal_continue, safe_response, seed_accepted_goal
-from textual.widgets import Input, RichLog, Select, Static
+from support import EMPTY_TURN, safe_response
 
 from fitagent.domain import SYSTEM_PROMPT, bmi_warning, token_bound, validate_profile
-from fitagent.loader import ResponseLoader
-from fitagent.logs import LogsPanel
 from fitagent.nutrition_schema import SELECTION_SCHEMA
 from fitagent.provider import MEMORY_OUTPUT_LIMIT, ModelClient
 from fitagent.service import FitnessService
 from fitagent.storage import Storage
-from fitagent.ui import FitAgentApp
 
 NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
 
@@ -375,236 +369,6 @@ def test_catalog_selection_uses_provider_output_limit():
         assert audits[-2][1]["output_limit"] is None
         client.generate_structured([], {}, "memory_extraction")
         assert transport.post.call_args.kwargs["json"]["max_output_tokens"] == MEMORY_OUTPUT_LIMIT
-
-
-async def tui_flow():
-    from test_goal_workflow import configure
-
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(110, 45)) as pilot:
-            await pilot.pause()
-            assert len(app.screen_stack) == 1
-            field = app.query_one("#question", Input)
-            for answer in (
-                "1996-01-01",
-                "180",
-                "80",
-                "мужской",
-                "Стать сильнее",
-                "50",
-                "нет",
-                "нет",
-                "нет",
-                "нет",
-                "нет",
-                "нет",
-                "07:30",
-            ):
-                field.value = answer
-                await pilot.press("enter")
-                await app.workers.wait_for_complete()
-            assert store.latest("profiles") is not None
-            assert service.workflow.state()["stage"] == "planning"
-            configure(client)
-            field.value = "продолжить"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            assert service.workflow.state()["stage"] == "validation"
-            assert "подтверждаю" in "\n".join(
-                line.text for line in app.query_one("#chat", RichLog).lines
-            )
-            field.value = "подтверждаю план"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            assert store.latest("goals")["target"] == 50
-            assert store.latest("goals")["risk_confirmed"] == 1
-            assert len(app.screen_stack) == 1
-
-
-async def tui_commands():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        service.save(profile())
-        seed_accepted_goal(service)
-        allow_goal_continue(client)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(100, 35)) as pilot:
-            await pilot.pause()
-            field = app.query_one("#question", Input)
-            field.value = "/logs"
-            await pilot.press("enter")
-            await pilot.pause()
-            assert len(app.screen_stack) == 1
-            assert app.query_one(LogsPanel).display
-            field.value = "/logs"
-            await pilot.press("enter")
-            assert not app.query_one(LogsPanel).display
-            field.value = "Как тренироваться?"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            assert not app.busy
-            assert "assistant: Ответ" in "\n".join(store.history(NOW.isoformat()))
-            app.action_profile()
-            await pilot.pause()
-            assert len(app.screen_stack) == 1
-            assert app.query_one("#profile-bar", Static)
-            app.action_profile()
-            await pilot.pause()
-            await pilot.press("ctrl+q")
-            await pilot.pause()
-            assert app._exit
-
-
-async def tui_exit_command():
-    for logs_open in (False, True):
-        with tempfile.TemporaryDirectory() as directory:
-            store, client, service = fixture(directory)
-            service.save(profile())
-            store.message("user", "Сохранённый вопрос", NOW)
-            store.message("assistant", "Сохранённый ответ", NOW)
-            saved_profile = store.latest("profiles")
-            saved_messages = store.chat_messages()
-            session = store.session_id()
-            app = FitAgentApp(service)
-            async with app.run_test(size=(80, 24)) as pilot:
-                await pilot.pause()
-                saved_messages = store.chat_messages()
-                field = app.query_one("#question", Input)
-                assert "/exit" in str(app.query_one("#status", Static).renderable)
-                field.value = "/help"
-                await pilot.press("enter")
-                await pilot.pause()
-                text = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-                assert "/exit или Ctrl+Q" in text
-                if logs_open:
-                    app.action_logs()
-                    await pilot.pause()
-                field.value = " /exit "
-                await pilot.press("enter")
-                await pilot.pause()
-                assert app._exit
-            reopened = Storage(directory)
-            assert reopened.latest("profiles") == saved_profile
-            assert reopened.chat_messages() == saved_messages
-            assert reopened.session_id() == session
-            client.generate.assert_not_called()
-
-
-def test_tui_exit_command_preserves_data_and_does_not_call_api():
-    asyncio.run(tui_exit_command())
-
-
-async def tui_form_errors():
-    with tempfile.TemporaryDirectory() as directory:
-        store, client, service = fixture(directory)
-        app = FitAgentApp(service)
-        async with app.run_test(size=(110, 45)) as pilot:
-            await pilot.pause()
-            field = app.query_one("#question", Input)
-            field.value = "не дата"
-            await pilot.press("enter")
-            await app.workers.wait_for_complete()
-            message = "\n".join(line.text for line in app.query_one("#chat", RichLog).lines)
-            assert "ГГГГ-ММ-ДД" in message
-            assert "SECRET" not in message
-            assert "SECRET" not in store.logs()
-            assert not field.disabled
-            assert store.latest("profiles") is None
-            client.generate.assert_not_called()
-
-
-async def tui_response_loader():
-    for failed in (False, True):
-        released = Event()
-
-        def generate(messages, output, purpose):
-            if not released.wait(timeout=10):
-                raise AssertionError("Test did not release its fake API")
-            if failed:
-                raise ValueError("Не удалось получить ответ. Попробуйте ещё раз.")
-            return "Ответ"
-
-        with tempfile.TemporaryDirectory() as directory:
-            store, client, service = fixture(directory, generate=generate)
-            service.save(profile())
-            seed_accepted_goal(service)
-            allow_goal_continue(client)
-            app = FitAgentApp(service)
-            async with app.run_test(size=(80, 24)) as pilot:
-                await pilot.pause()
-                field = app.query_one("#question", Input)
-                loader = app.query_one("#response-loader", ResponseLoader)
-                assert not loader.display
-                field.value = "Как тренироваться?"
-                await pilot.press("enter")
-                try:
-                    await pilot.pause()
-                    assert app.busy and field.disabled
-                    assert loader.display
-                    assert "Готовлю ответ" in loader.render().plain
-                    assert " с" in loader.render().plain
-                    frame = loader.frame_index
-                    await pilot.pause(0.25)
-                    assert loader.frame_index > frame
-                    assert 0 <= loader.region.y < loader.region.bottom <= 24
-                    app.action_logs()
-                    await pilot.pause()
-                    assert len(app.screen_stack) == 1
-                    assert app.query_one(LogsPanel).display
-                    await pilot.press("ctrl+l")
-                    assert not app.query_one(LogsPanel).display
-                    assert loader.display
-                finally:
-                    released.set()
-                    await app.workers.wait_for_complete()
-                assert not loader.display
-                assert loader.started_at is None
-                assert not app.busy and not field.disabled
-                frame = loader.frame_index
-                await pilot.pause(0.2)
-                assert loader.frame_index == frame
-                assert field.value == ("Как тренироваться?" if failed else "")
-
-
-def test_tui_response_loader():
-    asyncio.run(tui_response_loader())
-
-
-def test_tui_form_errors():
-    asyncio.run(tui_form_errors())
-
-
-def test_tui_commands():
-    asyncio.run(tui_commands())
-
-
-def test_tui_goal_confirmation():
-    asyncio.run(tui_flow())
-
-
-def test_tui_sex_dropdown_resumes_onboarding_and_saves_canonical_value():
-    async def flow():
-        with tempfile.TemporaryDirectory() as directory:
-            _, _, service = fixture(directory)
-            for value in ("1996-01-01", "180", "74"):
-                service.chat(value)
-            app = FitAgentApp(service)
-            async with app.run_test(size=(80, 24)) as pilot:
-                await pilot.pause()
-                selector = app.query_one("#profile-sex", Select)
-                assert selector.display and selector.value is Select.BLANK
-                selector.focus()
-                await pilot.press("enter")
-                assert selector.expanded
-                await pilot.press("end", "enter")
-                await app.workers.wait_for_complete()
-                await pilot.pause()
-                assert service.onboarding.state()["answers"]["sex"] == "женский"
-                assert not selector.display
-
-    asyncio.run(flow())
 
 
 def load_tests(loader, tests, pattern):
