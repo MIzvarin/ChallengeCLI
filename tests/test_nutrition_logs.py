@@ -63,7 +63,8 @@ def test_mcp_failures_are_logged_without_exception_text_and_link_failure_preserv
             getattr(catalog, operation).side_effect = ValueError("PRIVATE_EXCEPTION")
             response = service.chat("Подбери рацион на день, буду готовить")
             if operation == "search":
-                assert response == DIET
+                assert DIET in response and "Поиск товаров во ВкусВилле недоступен" in response
+                assert "PRIVATE" not in response
             else:
                 assert DIET in response and "Итого за закупку: 148,00 ₽" in response
             events = mcp_events(store)

@@ -4,16 +4,16 @@ import json
 from functools import partial
 
 from fitagent.domain import CURRENT_WEIGHT_RULE
+from fitagent.meal_draft import generate_menu
 from fitagent.memory_schema import object_schema, string_schema
 from fitagent.menu_replacements import complete_menu, rebuild_daily_menu
 from fitagent.nutrition_targets import catalog_totals, check_targets, estimate_note, read_targets
 
 PROFILE_ERROR = "Сначала заполните профиль и укажите цель в чате, затем повторите /plan."
 
-PLAN_SCHEMA = object_schema({"plan": {**string_schema(16000), "minLength": 1}})
 DAILY_PLAN_SCHEMA = object_schema(
     {
-        **PLAN_SCHEMA["properties"],
+        "plan": {**string_schema(16000), "minLength": 1},
         "meal_count": {"type": "integer", "minimum": 1, "maximum": 8},
     }
 )
@@ -66,6 +66,18 @@ clarify — соответствие нельзя оценить без допо
 Верни только JSON по схеме, описание по-русски."""
 
 
+MATCH_SCHEMA = object_schema({**GOAL_SCHEMA["properties"], "menu_match": {"type": "boolean"}})
+MATCH_PROMPT = (
+    GOAL_PROMPT
+    + """
+Отдельно проверь соответствие покупки именно блюдам и количествам в menu. menu_match=true
+только при полной подборке всех основных ингредиентов или тех же готовых блюд и порций.
+Другая рыба, гарнир или готовое блюдо вместо ингредиентов не совпадают даже при сходных КБЖУ.
+При расхождении укажи, какие позиции различаются. Оценивай фактическое меню, не предыдущие
+версии из истории. Не повторяй запрос, не придумывай отсутствующие блюда."""
+)
+
+
 def assess_menu(nutrition, payload, diet, proposal):
     products = json.loads(proposal["evidence"]) if proposal else []
     if proposal and (proposal["products"] or proposal["reason"] == "budget"):
@@ -73,14 +85,28 @@ def assess_menu(nutrition, payload, diet, proposal):
         issue = check_targets(targets, products, proposal.get("daily_portions"))
         if issue:
             return {"status": "revise", "description": issue}
-    if not payload["goal"]:
+    separate = "meal_count" in payload and bool(proposal and proposal["products"])
+    if separate and "menu_totals" not in proposal:
+        kcal = catalog_totals(products).get("kcal")
+        expected = payload["menu_totals"]["kcal"]
+        if kcal and (float(kcal[1]) < expected * 0.65 or float(kcal[0]) > expected * 1.35):
+            return {
+                "status": "revise",
+                "menu_match": False,
+                "description": "Калорийность товаров существенно расходится с меню. Проверьте блюда и порции.",
+            }
+    if not payload["goal"] and not separate:
         return {"status": "fit", "description": ""}
     try:
         result = nutrition.structured(
-            GOAL_PROMPT,
-            GOAL_SCHEMA,
+            MATCH_PROMPT if separate else GOAL_PROMPT,
+            MATCH_SCHEMA if separate else GOAL_SCHEMA,
             {
-                **payload,
+                **{
+                    k: v
+                    for k, v in payload.items()
+                    if k != "menu_totals" or not proposal or "menu_totals" not in proposal
+                },
                 "menu": diet,
                 "products": products,
                 "catalog_totals": {
@@ -94,8 +120,14 @@ def assess_menu(nutrition, payload, diet, proposal):
     except ValueError:
         result = None
     if result and result["description"].strip():
+        if result.get("menu_match") is False:
+            result["status"] = "revise"
         return result
-    return {"status": "clarify", "description": "Сравнение по карточкам временно недоступно."}
+    return {
+        "status": "clarify",
+        "menu_match": not separate,
+        "description": "Сравнение по карточкам временно недоступно.",
+    }
 
 
 def create_plan(service, requirements):
@@ -109,29 +141,34 @@ def plan_from_context(service, payload, memory, *, shop=True, intro="", details=
     daily = "daily_plan" in payload
     targets = read_targets(service.nutrition, payload, days=1 if daily else None)
     payload = dict(payload, nutrition_targets=targets)
-    try:
-        plan = service.nutrition.structured(
-            PLAN_PROMPT, DAILY_PLAN_SCHEMA if daily else PLAN_SCHEMA, payload, "nutrition_plan"
-        )
-    except ValueError:
-        if not daily or not shop:
-            raise
-        plan = None
-    diet = plan["plan"] if plan else "Не удалось составить рацион на сегодня."
-    if daily and plan:
-        payload["daily_plan"] = dict(payload["daily_plan"], meal_count=plan["meal_count"])
+    if daily:
+        try:
+            plan = service.nutrition.structured(
+                PLAN_PROMPT, DAILY_PLAN_SCHEMA, payload, "nutrition_plan"
+            )
+        except ValueError:
+            if not shop:
+                raise
+            plan = None
+        diet = plan["plan"] if plan else "Не удалось составить рацион на сегодня."
+        if plan:
+            payload["daily_plan"] = dict(payload["daily_plan"], meal_count=plan["meal_count"])
+    else:
+        diet, totals = generate_menu(service.nutrition, payload)
+        payload.update(meal_count=targets["meal_count"], menu_totals=totals)
+    has_plan = not daily or bool(plan)
     proposal = None
     assessment = None
     assess = (
         partial(assess_menu, service.nutrition, payload)
-        if payload["goal"] or targets["limits"]
+        if not daily or payload["goal"] or targets["limits"]
         else None
     )
     if shop:
         catalog = {}
         proposal = (
             service.nutrition.prepare(payload, diet, catalog_terms_only=True, catalog=catalog)
-            if plan
+            if has_plan
             else service.nutrition.price_report([], ["рацион на день"], None, audit=False)
         )
         if daily and proposal is None and any(catalog.values()):
@@ -159,8 +196,13 @@ def plan_from_context(service, payload, memory, *, shop=True, intro="", details=
                 assessment=assessment,
             )
     catalog_unavailable = shop and not proposal
-    if assess and assessment is None and plan:
+    if assess and assessment is None and has_plan:
         assessment = assess(diet, proposal)
+    if proposal and proposal["products"] and assessment and assessment.get("menu_match") is False:
+        from fitagent.menu_replacements import unmatched_basket
+
+        service.nutrition.skip_cart("selection_error")
+        proposal = unmatched_basket()
     if assessment and assessment["status"] != "fit":
         diet += "\n\n**Комментарий к рациону:** " + assessment["description"].strip()
     note = estimate_note(targets)

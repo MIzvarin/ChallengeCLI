@@ -204,7 +204,8 @@ def weight_rows(db, limit=30, by_report=False):
             stamp = parse_stamp(row["valid_from"])
             order = reported_order(dict(row)) if by_report else (stamp, row["id"])
             records.append((order, {"confirmed_at": row["valid_from"], "weight": value}))
-        return [item[1] for item in sorted(records, key=lambda item: item[0])[-limit:]]
+        ordered = sorted(records, key=lambda item: item[0])
+        return [item[1] for item in (ordered if limit is None else ordered[-limit:])]
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
         raise RuntimeError(
             "Не удалось прочитать измерения веса. Проверьте данные или восстановите базу из резервной копии."

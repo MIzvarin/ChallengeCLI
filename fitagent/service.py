@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta
 
 from fitagent.chat_actions import ChatActions
-from fitagent.chat_flow import chat_turn
+from fitagent.chat_flow import chat_turn, pending_milk_route, route_nutrition, route_tools
 from fitagent.daily_plan import daily_plan_context
 from fitagent.domain import (
     SYSTEM_PROMPT,
@@ -42,6 +42,7 @@ class FitnessService:
         training_request=None,
         *,
         documentation_help=None,
+        assistant_tools=False,
     ):
         self.store, self.client = store, client
         self.chat_plan = chat_plan
@@ -56,6 +57,7 @@ class FitnessService:
         self.training_request = training_request
         self.training_chat = TrainingChat(self)
         self.documentation_help = documentation_help
+        self.assistant_tools = assistant_tools
 
     def training_tool(self, name, arguments):
         if self.training_request is not None:
@@ -306,31 +308,6 @@ class FitnessService:
         )
         return compacted
 
-    def nutrition_context(self, question, history, profile, goal, memory, *, explicit_plan=False):
-        topic = memory["dialogue"]
-        payload = {
-            "question": question,
-            "dialogue": history,
-            "profile": profile_for_model(profile),
-            "goal": goal,
-            "goal_state": self.workflow.state(goal) if goal else None,
-            "facts": json.loads(
-                self.memory.context(
-                    memory, topic_id=topic["topic_id"], related_topic_ids=topic["related_topic_ids"]
-                )
-            ),
-        }
-        pending = (
-            None
-            if explicit_plan
-            else self.memory.repository.pending_menu(memory["source_message_id"])
-        )
-        route = self.nutrition.plan_route(payload, pending) if explicit_plan or pending else None
-        if pending and route:
-            payload["menu_request"] = pending["request"]
-        payload["nutrition_request"] = route or self.nutrition.route(payload)
-        return payload
-
     def audit_context(self, plan, facts):
         for checkpoint in plan["used_checkpoints"]:
             self.audit("checkpoint_used", checkpoint)
@@ -365,8 +342,16 @@ class FitnessService:
             self.memory.clock = self.clock
             self.topics.clock = self.clock
             daily = daily_plan_context(self.store, now, question, message_id)
+            pending, menu_route = pending_milk_route(self, message_id, question, explicit_plan)
+            menu_turn = explicit_plan or bool(menu_route)
             memory = self.memory.prepare(
-                message_id, question, topics=self.topics, daily_plan=daily, source_text=source_text
+                message_id,
+                question,
+                topics=self.topics,
+                daily_plan=daily,
+                source_text=source_text,
+                defer_changes=self.assistant_tools and manage_goal and not menu_turn,
+                explicit_plan=menu_turn,
             )
             if session is not None and session != memory["session"]:
                 raise ValueError(CHAT_SESSION_ERROR)
@@ -383,13 +368,33 @@ class FitnessService:
             history = self.topics.context(plan, system, self.compact)
             if daily:
                 history = "\n\n".join(part for part in (history, daily) if part)
+            planning_reply, tool_answer = route_tools(
+                self,
+                question,
+                memory,
+                history,
+                manage_goal=manage_goal,
+                explicit_plan=menu_turn,
+            )
+            if tool_answer is not None:
+                return finish(tool_answer)
             nutrition_request = {"action": "none"}
             nutrition_payload, safety_result = None, None
             if self.nutrition:
-                nutrition_payload = self.nutrition_context(
-                    question, history, profile, goal, memory, explicit_plan=explicit_plan
+                nutrition_payload = route_nutrition(
+                    self,
+                    question,
+                    history,
+                    profile,
+                    goal,
+                    memory,
+                    explicit_plan=explicit_plan,
+                    planning_reply=planning_reply,
+                    pending=pending,
+                    route=menu_route,
                 )
-                nutrition_request = nutrition_payload["nutrition_request"]
+                if nutrition_payload:
+                    nutrition_request = nutrition_payload["nutrition_request"]
             if nutrition_request["action"] != "none":
                 memory["nutrition_request"] = nutrition_request
                 safety_result = self.safety.check(

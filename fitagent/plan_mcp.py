@@ -9,6 +9,7 @@ from time import monotonic
 
 from fitagent import daily_plan
 from fitagent.chat import basket_display
+from fitagent.meal_draft import MENU_ERROR
 from fitagent.meal_plan import PROFILE_ERROR, create_plan, plan_from_context
 from fitagent.nutrition import NUTRITION_ERROR
 from fitagent.nutrition_targets import TARGET_RANGE_ERROR
@@ -76,6 +77,7 @@ def tool_call(service, arguments, turn=None, *, name=NAME):
                     SAFETY_ERROR,
                     SAFETY_CONTEXT_ERROR,
                     TARGET_RANGE_ERROR,
+                    MENU_ERROR,
                     daily_plan.ARGUMENT_ERROR,
                     daily_plan.PROFILE_ERROR,
                     daily_plan.PENDING,

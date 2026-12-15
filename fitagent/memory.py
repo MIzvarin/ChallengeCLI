@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 from datetime import timedelta
 
 from fitagent.domain import token_bound
@@ -47,6 +48,22 @@ CONTEXT_RULES = (
     "общие ограничения безопасности. Source_topic_id показывает происхождение, не область действия."
     " confirmed_training_program — согласованная недельная программа; изменить её можно через /training."
     " training_program_paused=true означает, что программу приостановили и упражнения рекомендовать нельзя."
+)
+
+
+MENU_EXTRACTION_PROMPT = """
+Это запрос меню через /plan или ответ на уточнение по нему. Верни completion=none. Условия меню («без творога»,
+«с курицей», «на завтра готовая еда») действуют только для этого подбора. Не заменяй ими
+предпочтения, не перефразируй факты анкеты. Для food_preferences цитируй полное
+высказывание о постоянном вкусе или изменении привычки, например «теперь люблю творог».
+Просьба исключить молочные продукты из меню не меняет food_restrictions и не означает
+аллергию. Явно сообщённые аллергии и непереносимости сохраняй по обычным правилам.
+"""
+PREFERENCE_STATEMENT = re.compile(
+    r"\b(?:люблю|нравится|нравятся|предпочитаю|обожаю|ненавижу|избегаю|не ем|перестал[аи]?|"
+    r"всегда|обычно|постоянно|вообще|навсегда|отныне|впредь|запомни(?:те)?|"
+    r"(?:измени|обнови|удали)(?:те)? предпочтени\w*)\b",
+    re.IGNORECASE,
 )
 
 
@@ -341,7 +358,17 @@ class FactMemory:
                 "и повторите вопрос. Ничего не удалено автоматически."
             )
 
-    def prepare(self, message_id, question, topics=None, *, daily_plan="", source_text=None):
+    def prepare(
+        self,
+        message_id,
+        question,
+        topics=None,
+        *,
+        daily_plan="",
+        source_text=None,
+        defer_changes=False,
+        explicit_plan=False,
+    ):
         snapshot = self.repository.load(self.clock())
         topics = topics or TopicRouter(self.store, self.clock)
         topic_snapshot = topics.repository.snapshot()
@@ -368,9 +395,12 @@ class FactMemory:
         )
         self.store.event("memory_started", {"facts": len(snapshot["facts"])}, self.clock())
         try:
+            prompt = EXTRACTION_PROMPT + TOPIC_PROMPT
+            if explicit_plan:
+                prompt += MENU_EXTRACTION_PROMPT
             text = self.client.generate_structured(
                 [
-                    {"role": "system", "content": EXTRACTION_PROMPT + TOPIC_PROMPT},
+                    {"role": "system", "content": prompt},
                     {"role": "user", "content": payload},
                 ],
                 TURN_SCHEMA,
@@ -389,12 +419,21 @@ class FactMemory:
                 operation["source_quote"] not in source_text for operation in operations
             ):
                 raise ValueError(MEMORY_ERROR)
+            if explicit_plan:
+                operations = [
+                    op
+                    for op in operations
+                    if op["category"] != "food_preferences"
+                    or PREFERENCE_STATEMENT.search(op["source_quote"])
+                ]
             pending_safety, pending_facts, immediate = [], [], []
             for operation in operations:
                 old = resolve_fact(
                     operation, snapshot["facts"], snapshot["previous_versions"], self.clock()
                 )
-                if critical_change(operation, old):
+                if defer_changes and operation["action"] != "clarify":
+                    pending_facts.append(operation)
+                elif critical_change(operation, old):
                     pending = (
                         pending_safety if old["category"] in SAFETY_CATEGORIES else pending_facts
                     )

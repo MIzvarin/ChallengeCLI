@@ -74,6 +74,31 @@ it('продлевает сеанс и отзывает новый refresh-то�
   expect(setItem).not.toHaveBeenCalled()
 })
 
+it('отправляет подтверждение изменения роста только отдельной командой', async () => {
+  const proposal = 'Подтвердите изменение роста командой /confirm 42'
+  const saved = 'Рост изменён.'
+  const reply = (content: string) =>
+    Response.json({ ...first, messages: [{ role: 'assistant', content }], choices: [] })
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ access_token: 'one', refresh_token: 'first' }))
+    .mockResolvedValueOnce(reply(proposal))
+    .mockResolvedValueOnce(reply(saved))
+  vi.stubGlobal('fetch', request)
+  const session = await signIn('login', 'alex', 'passphrase', vi.fn())
+  expect((await session.load('Измени рост на 180 см')).messages[0].content).toBe(proposal)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ text: 'Измени рост на 180 см' })
+  expect((await session.load('/confirm 42')).messages[0].content).toBe(saved)
+  expect(request).toHaveBeenCalledTimes(3)
+  for (const [url, options] of request.mock.calls.slice(1)) {
+    expect(url).toBe('/api/chat')
+    expect(options.method).toBe('POST')
+    expect(options.headers.Authorization).toBe('Bearer one')
+  }
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ text: '/confirm 42' })
+})
+
 it('скрывает техническую ошибку и не повторяет сбой автоматически', async () => {
   const request = vi
     .fn()

@@ -7,6 +7,7 @@ from fitagent.goal_state import EXECUTION, finish_goal, invalidate_goal, read_st
 from fitagent.goal_workflow import completion_matches, fingerprint
 from fitagent.memory import project
 from fitagent.memory_layers import memory_layer
+from fitagent.memory_schema import SAFETY_CATEGORIES
 from fitagent.state_storage import journal, record_activity
 
 
@@ -23,7 +24,9 @@ def write_actions(db, snapshot, now):
             ),
         ).lastrowid
         snapshot.setdefault("action_ids", []).append(action_id)
-        if proposal["kind"] in {"safety", "facts"}:
+        if proposal["kind"] in {"safety", "facts"} and all(
+            op["fact_id"] is not None for op in proposal["payload"]["operations"]
+        ):
             record_activity(
                 db,
                 "fact_change_pending",
@@ -190,6 +193,10 @@ class ChatActions:
                         },
                     }
                 )
+        if snapshot.get("tool_changes") and patch and snapshot.get("pending_facts"):
+            # A single confirmation must cover both parts at the same revision.
+            facts = proposals.pop()["payload"]
+            proposals[0]["payload"].update(facts)
         completion = snapshot.get("completion", "none")
         if snapshot.get("pending_safety") or snapshot.get("pending_facts"):
             completion = "none"
@@ -217,9 +224,23 @@ class ChatActions:
         ):
             kind, payload = proposal["kind"], proposal["payload"]
             if kind == "profile":
-                description = "Изменить профиль/цель: " + json.dumps(
-                    payload["profile"], ensure_ascii=False
-                )
+                profile = payload["profile"]
+                patch = snapshot.get("profile_change") or profile
+                fields = {
+                    "height": ("Рост", " см"),
+                    "birth_date": ("Дата рождения", ""),
+                    "sex": ("Пол", ""),
+                    "goal": ("Цель", ""),
+                    "target": ("Целевой вес", " кг"),
+                }
+                description = "Изменить профиль или цель?"
+                for key, (label, unit) in fields.items():
+                    if patch.get(key) is not None:
+                        value = profile[key]
+                        display = f"{value:g}" if isinstance(value, float) else str(value)
+                        description += f"\n{label} — {display}{unit}"
+                if patch.get("clear_target"):
+                    description += "\nУбрать целевой вес"
                 if payload["warning"]:
                     description += "\nПредупреждение: " + payload["warning"]
             elif kind in {"safety", "facts"}:
@@ -229,13 +250,21 @@ class ChatActions:
                 description = (
                     f"Уточните: заменить {label}? До подтверждения действуют прежние данные."
                 )
-                for op in payload["operations"]:
+                if snapshot.get("tool_changes"):
+                    description = "Сохранить сведения?"
+            if kind in {"profile", "safety", "facts"}:
+                for op in payload.get("operations", []):
+                    if op["fact_id"] is None:
+                        description += "\nДобавить: " + op["value"]["text"]
+                        continue
                     previous = payload.get("previous_values", {}).get(
                         str(op["fact_id"]), "сохранённое значение"
                     )
                     proposed = "отозвать факт" if op["action"] == "revoke" else op["value"]["text"]
                     description += f"\nФакт №{op['fact_id']}: {previous} → {proposed}"
-                if kind == "safety":
+                if kind == "safety" or any(
+                    op["category"] in SAFETY_CATEGORIES for op in payload.get("operations", [])
+                ):
                     description += "\nВнимание: исправляйте только ошибочные/изменившиеся сведения, не для обхода безопасности."
             elif kind == "task":
                 description = "Завершить задачу и очистить её краткосрочную память? Переписка останется в истории."
@@ -313,6 +342,18 @@ class ChatActions:
             self.service.memory.check_inventory(candidate)
             profile = payload.get("profile") or self.service.current_profile()
             managed = payload.get("goal_managed", False)
+            if managed and payload.get("operations"):
+                # Goal review is advisory. Fact changes must also pass the blocking check.
+                self.service.safety.check(
+                    "changes",
+                    payload["question"],
+                    candidate,
+                    profile,
+                    changes=payload["operations"],
+                    confirmed=True,
+                    previous_snapshot=snapshot,
+                    dialogue=payload.get("dialogue"),
+                )
             result = self.service.safety.check(
                 "goal_proposal" if managed else "changes",
                 payload["question"],

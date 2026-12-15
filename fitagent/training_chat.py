@@ -5,6 +5,7 @@ import re
 
 from fitagent import training
 from fitagent.memory_schema import object_schema, unique_object, validate_shape
+from fitagent.provider import RoutingServiceError
 
 START = re.compile(
     r"^(?:составь|создай|подбери|разработай|обнови|измени)(?:те)?\b"
@@ -20,8 +21,8 @@ training_reply=false: это самостоятельный вопрос об о
 весе или другая тема, которая не меняет программу и не отвечает на уточнение.
 Если связь с согласованием неясна, выбирай false."""
 ROUTE_ERROR = (
-    "Не удалось определить, относится ли сообщение к программе тренировок. "
-    "Повторите сообщение или начните новый черновик командой /training."
+    "Помощник не смог разобрать ответ о тренировках. Черновик сохранён. "
+    "Уточните, что изменить, или завершите согласование командой /training выход."
 )
 
 
@@ -74,6 +75,8 @@ class TrainingChat:
             )
             result = json.loads(raw, object_pairs_hook=unique_object)
             validate_shape(result, ROUTE_SCHEMA)
+        except RoutingServiceError:
+            raise
         except Exception:
             raise ValueError(ROUTE_ERROR) from None
         return result["training_reply"]

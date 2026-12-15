@@ -1,4 +1,4 @@
-"""Measure cloud help routing using synthetic inputs and no user history."""
+"""Measure cloud help routing using synthetic messages and dialogue history."""
 
 import argparse
 import json
@@ -11,9 +11,8 @@ from unittest.mock import patch
 import httpx
 from dotenv import load_dotenv
 
-from fitagent.documentation_help import ROUTE_ERROR
 from fitagent.maintenance import build_service
-from fitagent.provider import offline_mode
+from fitagent.provider import RoutingServiceError, offline_mode
 from fitagent.storage import Storage
 from fitagent.tokens import collect_usage
 
@@ -38,16 +37,29 @@ CASES = (
     ("mixed", "Как посмотреть изменения веса? Составь план питания на завтра."),
     ("mixed", "Подбери упражнения для дома. Что показывает журнал /logs?"),
     ("mixed", "Хочу научиться бегать пять километров. Для чего нужна команда /tokens?"),
+    ("help", "А как его изменить?", "Для просмотра профиля используйте /profile.", "профил"),
+    ("ordinary", "Измени мой рост", "Для просмотра профиля используйте /profile."),
+    ("ordinary", "Три раза", "Сколько раз в неделю готовы тренироваться?"),
+    ("ordinary", "80 кг", "Назовите текущий вес."),
+    ("clarify", "Как это работает?", "Откройте /logs или /tokens."),
+    (
+        "mixed",
+        "Два раза. А как выйти из согласования?",
+        "Сколько раз в неделю готовы тренироваться?",
+    ),
 )
 
 
-def classify(guide, message):
+def classify(guide, message, previous=None, subject=None):
+    history = [{"role": "assistant", "content": previous}] if previous else []
     try:
-        questions, ordinary, clarify = guide.route(message, [])
+        questions, ordinary, clarify = guide.route(message, history)
     except ValueError:
         return "error"
     if clarify:
         return "clarify"
+    if subject and not any(subject in q.casefold() for q in questions):
+        return "missing_subject"
     if questions:
         return "mixed" if ordinary else "help"
     return "ordinary" if ordinary == message else "error"
@@ -57,9 +69,9 @@ def online(guide):
     events = []
     guide.client.audit = lambda kind, data: events.append((kind, data))
     totals = Counter()
-    for number, (expected, message) in enumerate(CASES, 1):
+    for number, (expected, *dialogue) in enumerate(CASES, 1):
         events.clear()
-        actual = classify(guide, message)
+        actual = classify(guide, *dialogue)
         usage = collect_usage(events)
         result = {"case": number, "expected": expected, "actual": actual}
         for key in ("requests", "incomplete_requests", "input_tokens", "output_tokens"):
@@ -78,10 +90,10 @@ def offline(guide):
         try:
             guide.route(CASES[0][1], [])
         except ValueError as exc:
-            if str(exc) == ROUTE_ERROR and send.call_count == 1:
+            if str(exc) == RoutingServiceError.NETWORK and send.call_count == 1:
                 print(json.dumps({"offline": {"requests_blocked": 1}}))
                 return 0
-    print("При сбое сети ожидалась одна попытка обращения и сообщение об ошибке справки.")
+    print("При сбое сети ожидалась одна попытка обращения и сообщение об ошибке связи.")
     return 1
 
 

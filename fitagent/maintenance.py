@@ -51,6 +51,7 @@ def build_service(store):
         nutrition=nutrition,
         chat_plan=chat_plan,
         training_request=training_request,
+        assistant_tools=True,
         documentation_help=DocumentationHelp(
             store, client, audit, index_path=index_path(store.directory)
         ),

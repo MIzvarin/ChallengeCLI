@@ -82,6 +82,10 @@ def attach(service, client, route=None, queries=None, choices=None, plan=None):
             "nutrition_goal_check": {"status": "fit", "description": "Рацион подходит."},
             "goal_planning": plan or CONTINUE,
         }.get(purpose, json.loads(EMPTY_TURN))
+        if purpose == "nutrition_targets" and "meal_count" in schema["properties"]:
+            value["meal_count"] = 1
+        if purpose == "nutrition_goal_check" and "menu_match" in schema["properties"]:
+            value["menu_match"] = True
         return json.dumps(value, ensure_ascii=False)
 
     client.generate_structured.side_effect = structured
@@ -397,14 +401,18 @@ def test_empty_catalog_marks_products_missing_and_only_search_failure_hides_pric
             assert DIET in response and "Не удалось подобрать или рассчитать:** гречка" in response
             assert "₽" not in response and "PRIVATE" not in response
             catalog.cart_link.assert_not_called()
-        catalog = attach(service, client)
-        catalog.search.side_effect = ValueError("PRIVATE network error")
-        assert service.chat("Меню на день для готовки") == DIET
-        catalog.cart_link.assert_not_called()
-        catalog = attach(service, client, queries=["гречка", "яйца"])
-        catalog.search.side_effect = [[raw_product()], ValueError("PRIVATE network error")]
-        assert service.chat("Меню на день для готовки") == DIET
-        catalog.cart_link.assert_not_called()
+        for queries, results in (
+            (["гречка"], [ValueError("PRIVATE network error")]),
+            (["гречка", "яйца"], [[raw_product()], ValueError("PRIVATE network error")]),
+        ):
+            catalog = attach(service, client, queries=queries)
+            catalog.search.side_effect = results
+            response = service.chat("Меню на день для готовки")
+            assert DIET in response and "Поиск товаров во ВкусВилле недоступен" in response
+            assert "Повторите запрос позже" in response
+            assert "PRIVATE" not in response and "₽" not in response and LINK not in response
+            assert catalog.search.call_count == len(queries)
+            catalog.cart_link.assert_not_called()
         catalog = attach(service, client)
         catalog.cart_link.side_effect = ValueError("PRIVATE link error")
         response = service.chat("Меню на день для готовки")
@@ -472,6 +480,24 @@ def test_goal_nutrition_draft_gets_cart_but_still_requires_explicit_acceptance()
         assert client.generate_safety.call_count == checks_before
         assert client.generate_structured.call_count == calls_before
         catalog.cart_link.assert_called_once()
+
+
+def test_goal_draft_reports_search_failure_without_confirming_plan():
+    with tempfile.TemporaryDirectory() as directory:
+        store, client, service = prepared(directory)
+        plan = {
+            "action": "propose",
+            "question": "",
+            "plan": DIET,
+            "criterion": "Неделя без ухудшения самочувствия",
+        }
+        catalog = attach(service, client, route=dict(ROUTE, goal_related=True), plan=plan)
+        catalog.search.side_effect = ValueError("PRIVATE network error")
+        response = service.chat("Составь план питания для цели на день, буду готовить")
+        assert "Черновик плана" in response and "Поиск товаров во ВкусВилле недоступен" in response
+        assert "PRIVATE" not in response and LINK not in response
+        assert service.workflow.state()["stage"] == "validation"
+        catalog.cart_link.assert_not_called()
 
 
 def test_safety_block_or_protocol_failure_never_creates_link_or_commits_answer():

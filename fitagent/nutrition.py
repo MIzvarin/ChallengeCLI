@@ -3,7 +3,7 @@
 import json
 import re
 
-from fitagent.memory_schema import unique_object, validate_shape
+from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
 from fitagent.nutrition_schema import (
     CATALOG_QUERY_SCHEMA,
     COOK_QUERY_SCHEMA,
@@ -22,6 +22,40 @@ from fitagent.shopping import number, product_data, purchase, render_purchases
 from fitagent.vkusvill import MCP_ERROR
 
 NUTRITION_ERROR = "Не удалось уточнить условия подбора питания. Повторите запрос, указав период и формат еды: готовая еда или готовка."
+
+
+MILK_REQUEST = re.compile(r"\bмолок(?:о|а|у|ом|е)\b", re.I)
+MILK_QUESTION = (
+    "Какие молочные продукты допустимы? Исключить только молоко, все молочные продукты "
+    "или отдельные продукты? Можно перечислить, что вам подходит."
+)
+MILK_PROMPT = """
+milk_scope_quote — дословная цитата из текущего вопроса или pending_menu.request.
+Если просят исключить молоко и неясно, допустимы ли другие молочные продукты,
+верни пустую строку. «Без молока» и «без молока и творога» сами по себе не уточняют
+допустимость остальных продуктов. Не додумывай ответ по истории или профилю.
+Если границы указаны, процитируй уточнение («только молоко», «всё молочное»,
+«сметану можно»). При отсутствии запрета на обычное молоко процитируй упоминание
+молока. Ответ о молочных продуктах на вопрос по меню продолжает подбор.
+"""
+
+
+def menu_fields(nutrition, prompt, schema, payload, purpose):
+    pending = payload.get("pending_menu") or {}
+    request = pending.get("request", "")
+    text = request + "\n" + payload["question"]
+    if MILK_REQUEST.search(text):
+        schema = object_schema({**schema["properties"], "milk_scope_quote": string_schema(400)})
+        prompt += MILK_PROMPT
+    fields = nutrition.structured(prompt, schema, payload, purpose)
+    quote = fields.pop("milk_scope_quote", None)
+    if quote is None:
+        return fields, False
+    quote = quote.strip().casefold()
+    return fields, not quote or quote not in text.casefold() or bool(
+        re.fullmatch(r"(?:без\s+)?молок[оа](?:\s+и\s+творога)?[.!]?", quote)
+        and re.search(r"\bбез\s+молока\b", text, re.I)
+    )
 
 
 class NutritionShopping:
@@ -98,7 +132,8 @@ class NutritionShopping:
 
     def plan_route(self, payload, pending):
         try:
-            fields = self.structured(
+            fields, ask_milk = menu_fields(
+                self,
                 PLAN_FIELDS_PROMPT,
                 PLAN_FIELDS_SCHEMA,
                 {**payload, "pending_menu": pending},
@@ -116,9 +151,13 @@ class NutritionShopping:
                 fields["period"] = pending["period"]
             if fields["food_format"] == "unknown":
                 fields["food_format"] = pending["food_format"]
+            if fields["budget_rub"] is None:
+                fields["budget_rub"] = pending["budget_rub"]
             goal_change = goal_change or pending["goal_related"]
         question = ""
-        if not fields["period"].strip():
+        if ask_milk:
+            question = MILK_QUESTION
+        elif not fields["period"].strip():
             question = "На какой срок подобрать меню?"
         elif fields["food_format"] == "unknown":
             question = "Подобрать готовую еду или продукты для готовки?"
@@ -131,7 +170,9 @@ class NutritionShopping:
 
     def route(self, payload):
         try:
-            value = self.structured(ROUTE_PROMPT, ROUTE_SCHEMA, payload, "nutrition_route")
+            value, ask_milk = menu_fields(
+                self, ROUTE_PROMPT, ROUTE_SCHEMA, payload, "nutrition_route"
+            )
             if value["action"] == "none":
                 # Only a clarification route is allowed to ask about shopping.
                 value["question"] = ""
@@ -151,6 +192,8 @@ class NutritionShopping:
                 )
             if not valid:
                 raise ValueError
+            if ask_milk and value["action"] != "none":
+                value.update(action="clarify", question=MILK_QUESTION)
             return value
         except Exception:
             raise ValueError(NUTRITION_ERROR) from None
@@ -276,7 +319,16 @@ class NutritionShopping:
                 audit=catalog is None,
             )
         except Exception:
-            return self.skip_cart(failure)
+            self.skip_cart(failure)
+            # The plan builder handles unavailable catalogs and its own retry instructions.
+            if failure == "mcp_error" and catalog is None:
+                return {
+                    "reason": failure,
+                    "text": "Поиск товаров во ВкусВилле недоступен. Повторите запрос позже.",
+                    "products": [],
+                    "evidence": "[]",
+                }
+            return None
 
     def render(self, proposal, response, *, keep_plan=False):
         text = proposal["text"]

@@ -56,6 +56,7 @@ def build_service(store):
         store,
         client,
         nutrition=nutrition,
+        assistant_tools=True,
         documentation_help=DocumentationHelp(store, client, audit, index_path=index),
     )
     service.chat_plan = lambda turn: plan_from_context(

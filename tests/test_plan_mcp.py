@@ -16,12 +16,31 @@ from support import EMPTY_TURN, safety_json
 from test_fitagent import fixture, profile
 from test_goal_workflow import prepared
 from test_memory import extract, operation
-from test_nutrition import DIET, NONE, ROUTE, attach, raw_product
+from test_nutrition import CHOICE, DIET, NONE, ROUTE, attach, raw_product
 
 from fitagent.maintenance import build_service
 from fitagent.nutrition_schema import UNMAPPED_TERM
 from fitagent.plan_mcp import ERROR, NAME, PROFILE_ERROR, request_plan, serve, tool_call
 from fitagent.tokens import collect_usage
+
+
+def draft(kcal=346):
+    return json.dumps(
+        {
+            "meals": [
+                {
+                    "name": "Обед",
+                    "dish": DIET,
+                    "day": 1,
+                    "portions": [{"product": "Гречка", "amount": 100, "unit": "г"}],
+                    "kcal": kcal,
+                    "protein_g": 13,
+                    "fat_g": 3,
+                    "carbs_g": 68,
+                }
+            ]
+        }
+    )
 
 
 def test_real_stdio_client_and_public_error_log():
@@ -72,7 +91,7 @@ def test_plan_keeps_menu_and_only_sends_public_terms():
                     assert (
                         payload["goal"] and payload["profile"] and "PRIVATE" in payload["question"]
                     )
-                    return json.dumps({"plan": DIET})
+                    return draft()
                 return previous(messages, schema, purpose)
 
             client.generate_structured.side_effect = structured
@@ -105,9 +124,9 @@ def test_followup_after_explicit_plan_uses_context_and_commits_one_chat_turn():
 
         def generate(messages, schema, purpose="memory_extraction"):
             if purpose == "nutrition_plan":
-                return json.dumps({"plan": DIET})
+                return draft()
             if purpose == "nutrition_goal_check":
-                return json.dumps({"status": "revise", "description": reason})
+                return json.dumps({"menu_match": True, "status": "revise", "description": reason})
             if purpose == "nutrition_replacements":
                 return json.dumps({"queries": [], "meals": [], "nutrition_summary": ""})
             return structured(messages, schema, purpose)
@@ -165,7 +184,7 @@ def test_explicit_ready_day_skips_general_router_and_ignores_historical_goal_cha
                     }
                 )
             if purpose == "nutrition_plan":
-                return json.dumps({"plan": DIET})
+                return draft()
             assert purpose not in ("nutrition_route", "goal_planning")
             return previous(messages, schema, purpose)
 
@@ -304,7 +323,7 @@ def test_explicit_plan_extracts_allergy_in_new_topic_and_audits_only_ids():
                 payload = json.loads(messages[-1]["content"])
                 assert "Чужой бюджет" not in payload["dialogue"]
                 assert any(f["value"]["text"] == allergy for f in payload["facts"]["facts"])
-                return json.dumps({"plan": DIET})
+                return draft()
             return previous(messages, schema, purpose)
 
         client.generate_structured.side_effect = structured
@@ -418,7 +437,7 @@ def test_replacements_search_until_complete_with_saved_memory_and_plain_request(
                 assert preference not in payload["question"]
                 assert any(f["value"]["text"] == preference for f in payload["facts"]["facts"])
                 if purpose == "nutrition_plan":
-                    return json.dumps({"plan": DIET})
+                    return draft()
                 assert not set(payload["searched"]) & set(
                     schema["properties"]["queries"]["items"]["enum"]
                 )
@@ -469,14 +488,14 @@ def test_full_cart_rechecks_revised_portions_before_preferring_them():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
         service.save(profile(goal="Набрать мышечную массу"))
-        catalog = attach(service, client)
+        catalog = attach(service, client, choices=[dict(CHOICE, amount=480)])
         fallback = client.generate_structured.side_effect
         assessed = []
 
         def structured(messages, schema, purpose="memory_extraction"):
             payload = json.loads(messages[-1]["content"])
             if purpose == "nutrition_plan":
-                return json.dumps({"plan": DIET})
+                return draft(1661)
             if purpose == "nutrition_goal_check":
                 assert payload["profile"] and "мышечную массу" in payload["goal"]["text"]
                 assert payload["nutrition_request"]["period"] == ROUTE["period"]
@@ -484,8 +503,12 @@ def test_full_cart_rechecks_revised_portions_before_preferring_them():
                 assessed.append(payload["products"][0]["amount"])
                 catalog.cart_link.assert_not_called()
                 if len(assessed) == 1:
-                    return json.dumps({"status": "revise", "description": "Увеличьте порции."})
-                return json.dumps({"status": "fit", "description": "Порции пересмотрены."})
+                    return json.dumps(
+                        {"menu_match": True, "status": "revise", "description": "Увеличьте порции."}
+                    )
+                return json.dumps(
+                    {"menu_match": True, "status": "fit", "description": "Порции пересмотрены."}
+                )
             if purpose == "nutrition_replacements":
                 assert payload["goal_feedback"] == "Увеличьте порции."
                 return json.dumps(
@@ -505,8 +528,9 @@ def test_full_cart_rechecks_revised_portions_before_preferring_them():
         client.generate_structured.side_effect = structured
         response = tool_call(service, {"requirements": "На день, готовлю дома."})
         assert not response["isError"], response
-        assert assessed == [100, 600]
-        assert "Исправленный расчёт." in response["content"][0]["text"]
+        assert assessed == [480, 600]
+        assert "2076.0" in response["content"][0]["text"]
+        assert "Исправленный расчёт." not in response["content"][0]["text"]
         catalog.cart_link.assert_called_once_with([{"id": 17681, "q": 2}])
         assert "Увеличьте порции" not in store.activity_logs()
 
@@ -531,11 +555,19 @@ def test_unverified_goal_keeps_the_menu_and_requires_the_budget_for_a_cart():
 
             def structured(messages, schema, purpose="memory_extraction"):
                 if purpose == "nutrition_plan":
-                    return json.dumps({"plan": DIET})
+                    return draft()
                 if purpose == "nutrition_goal_check":
                     if status == "unavailable":
                         raise ValueError("PRIVATE")
-                    return json.dumps({"status": status, "description": description})
+                    return json.dumps(
+                        {
+                            **(
+                                {"menu_match": True} if "menu_match" in schema["properties"] else {}
+                            ),
+                            "status": status,
+                            "description": description,
+                        }
+                    )
                 if purpose == "nutrition_replacements":
                     assert status == "revise"
                     return json.dumps({"queries": [], "meals": [], "nutrition_summary": ""})
@@ -547,9 +579,12 @@ def test_unverified_goal_keeps_the_menu_and_requires_the_budget_for_a_cart():
             assert not response["isError"] and description in message
             assert "PRIVATE" not in message
             assert DIET in message and "Комментарий к рациону" in message
-            if budget is None:
+            if budget is None and status != "unavailable":
                 catalog.cart_link.assert_called_once_with([{"id": 17681, "q": 1}])
                 assert "Корзина ВкусВилла:" in message
+            elif status == "unavailable":
+                catalog.cart_link.assert_not_called()
+                assert "Ссылка на корзину не создана" in message
             else:
                 assert "превышает бюджет 100,00 ₽" in message
                 catalog.cart_link.assert_not_called()
@@ -563,6 +598,7 @@ def test_numeric_targets_reach_menu_and_replace_portions_before_cart():
         catalog = attach(service, client)
         fallback = client.generate_structured.side_effect
         targets = {
+            "meal_count": 1,
             "days": 1,
             "limits": [
                 {
@@ -590,7 +626,7 @@ def test_numeric_targets_reach_menu_and_replace_portions_before_cart():
             if purpose in {"nutrition_plan", "nutrition_replacements", "nutrition_goal_check"}:
                 assert payload["nutrition_targets"] == targets
             if purpose == "nutrition_plan":
-                return json.dumps({"plan": DIET})
+                return draft()
             if purpose == "nutrition_replacements":
                 assert "346.0" in payload["goal_feedback"]
                 return json.dumps(
@@ -613,13 +649,14 @@ def test_numeric_targets_reach_menu_and_replace_portions_before_cart():
         result = tool_call(
             service, {"requirements": "На день, готовлю дома, 692 ккал и не меньше 25 г белка."}
         )
-        assert not result["isError"] and "692 ккал, 26 г белка" in result["content"][0]["text"]
+        assert not result["isError"] and "ккал 692.0; белок, г 26.0" in result["content"][0]["text"]
         catalog.search.assert_called_once_with("гречка", cheaper=False)
         catalog.cart_link.assert_called_once_with([{"id": 17681, "q": 1}])
 
 
 def test_complete_catalog_menu_keeps_both_numeric_comments_and_requires_safety():
     targets = {
+        "meal_count": 1,
         "days": 1,
         "limits": [
             {"metric": "kcal", "scope": "daily", "target": 692, "minimum": None, "maximum": None},
@@ -644,7 +681,7 @@ def test_complete_catalog_menu_keeps_both_numeric_comments_and_requires_safety()
                 if purpose == "nutrition_targets":
                     return json.dumps(targets)
                 if purpose == "nutrition_plan":
-                    return json.dumps({"plan": DIET})
+                    return draft()
                 if purpose == "nutrition_replacements":
                     payload = json.loads(messages[-1]["content"])
                     if payload["goal_feedback"]:
@@ -722,6 +759,39 @@ def test_numeric_targets_check_each_day_and_use_lower_supplier_value():
     assert not check_targets(targets, [double, double], {1: [double], 2: [double]})
 
 
+def test_rejected_basket_comment_is_replaced_before_safety_review():
+    with tempfile.TemporaryDirectory() as directory:
+        _, client, service = fixture(directory)
+        service.save(profile())
+        catalog = attach(service, client)
+        fallback = client.generate_structured.side_effect
+
+        def structured(messages, schema, purpose="memory_extraction"):
+            if purpose == "nutrition_plan":
+                return draft()
+            if purpose == "nutrition_goal_check":
+                if "menu_match" in schema["properties"]:
+                    return json.dumps(
+                        {
+                            "menu_match": False,
+                            "status": "revise",
+                            "description": "В корзине яблоко.",
+                        }
+                    )
+                return json.dumps({"status": "revise", "description": "Проверьте порции меню."})
+            if purpose == "nutrition_replacements":
+                return json.dumps({"queries": [], "meals": [], "nutrition_summary": ""})
+            return fallback(messages, schema, purpose)
+
+        client.generate_structured.side_effect = structured
+        outcome = tool_call(service, {"requirements": "На день, готовлю дома."})
+        reply = outcome["content"][0]["text"]
+        assert not outcome["isError"] and "Проверьте порции меню." in reply
+        assert "В корзине яблоко." not in reply and "Ссылка на корзину не создана" in reply
+        assert "В корзине яблоко." not in str(client.generate_safety.call_args)
+        catalog.cart_link.assert_not_called()
+
+
 def test_unmatched_menu_shows_its_comment_without_attempt_warnings():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
@@ -731,9 +801,11 @@ def test_unmatched_menu_shows_its_comment_without_attempt_warnings():
 
         def structured(messages, schema, purpose="memory_extraction"):
             if purpose == "nutrition_plan":
-                return json.dumps({"plan": DIET})
+                return draft()
             if purpose == "nutrition_goal_check":
-                return json.dumps({"status": "revise", "description": "Не хватает продуктов."})
+                return json.dumps(
+                    {"menu_match": True, "status": "revise", "description": "Не хватает продуктов."}
+                )
             if purpose == "nutrition_replacements":
                 return json.dumps({"queries": [], "meals": [], "nutrition_summary": ""})
             return fallback(messages, schema, purpose)
@@ -766,6 +838,7 @@ def test_conflicting_numeric_targets_show_a_russian_input_error():
                 return json.dumps(
                     {
                         "days": 1,
+                        "meal_count": 1,
                         "limits": [
                             {
                                 "metric": "kcal",
@@ -805,7 +878,7 @@ def test_selection_failure_reuses_catalog_and_audits_only_closed_reason():
 
             def structured(messages, schema, purpose="memory_extraction"):
                 if purpose == "nutrition_plan":
-                    return json.dumps({"plan": DIET})
+                    return draft(519)
                 if purpose == "nutrition_selection":
                     if broken is None:
                         raise ValueError("PRIVATE")
@@ -831,7 +904,9 @@ def test_selection_failure_reuses_catalog_and_audits_only_closed_reason():
 
             client.generate_structured.side_effect = structured
             result = tool_call(service, {"requirements": "Готовлю дома на день"})
-            assert not result["isError"] and "Пересобранный набор" in result["content"][0]["text"]
+            assert (
+                not result["isError"] and "Крупа гречневая — 150 г" in result["content"][0]["text"]
+            )
             catalog.search.assert_called_once_with("гречка", cheaper=False)
             catalog.cart_link.assert_called_once_with([{"id": 17681, "q": 1}])
             with store.connect() as db:
@@ -872,7 +947,7 @@ def test_plan_receives_profile_snapshot_weight_and_uses_newer_measurement_when_a
                 assert "profile.weight актуален при любой дате" in messages[0]["content"]
                 assert payload["goal"]["target"] == 78
                 if purpose == "nutrition_plan":
-                    return json.dumps({"plan": DIET})
+                    return draft()
             return fallback(messages, schema, purpose)
 
         client.generate_structured.side_effect = structured
@@ -912,7 +987,7 @@ def test_full_day_uses_profile_estimates_and_displays_catalog_totals():
         def structured(messages, schema, purpose="memory_extraction"):
             payload = json.loads(messages[-1]["content"])
             if purpose == "nutrition_targets":
-                return json.dumps({"days": 1, "limits": []})
+                return json.dumps({"days": 1, "limits": [], "meal_count": 1})
             if purpose == "nutrition_estimate_context":
                 assert payload["profile"]["weight"] == 74
                 return json.dumps(
@@ -927,7 +1002,7 @@ def test_full_day_uses_profile_estimates_and_displays_catalog_totals():
                 assert targets["estimated_activity"] == "unknown"
                 assert targets["estimates"][1]["minimum"] == 118
             if purpose == "nutrition_plan":
-                return json.dumps({"plan": DIET})
+                return draft()
             if purpose == "nutrition_replacements":
                 assert payload["catalog"][0]["nutrition_per_100"]["г"]["kcal"] == [350, 350]
                 amount = next(corrected)

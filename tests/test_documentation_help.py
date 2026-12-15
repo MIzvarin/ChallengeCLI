@@ -24,6 +24,7 @@ from fitagent.documentation_help import (
 )
 from fitagent.domain import GOAL_MAX_LENGTH
 from fitagent.memory_schema import MEMORY_ERROR
+from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient, RoutingServiceError
 from fitagent.rag_chunks import corpus_digest, read_documentation, split_document
 from fitagent.rag_embeddings import DEFAULT_EMBEDDING_MODEL, GO_EMBEDDINGS_URL
 from fitagent.rag_history import HISTORY_BYTES, HISTORY_MESSAGE_CHARS, HISTORY_MESSAGES
@@ -1253,6 +1254,59 @@ def test_corrupt_fixed_metadata_does_not_break_markdown_help():
         mock_models(client, route())
         with mock_retrieval():
             assert_cited_answer(service.chat(PROFILE_QUESTION))
+
+
+def test_route_service_failures_are_distinct_from_invalid_decisions_and_keep_draft():
+    with TemporaryDirectory() as directory, patch.dict(os.environ, {"FITAGENT_OFFLINE": "0"}):
+        store, _, service = fixture(directory)
+        events = []
+        service.client = ModelClient(
+            "PRIVATE-key",
+            GO_CHAT_URL,
+            DEFAULT_MODEL,
+            store.session_id(),
+            lambda kind, data: events.append((kind, data)),
+        )
+        guide = enable_help(directory, service)
+        chat = service.training_chat
+        chat.draft_id, chat.ready, chat.last_reply = "draft", True, "Три раза?"
+        malformed_decision = httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": "PRIVATE-invalid"}],
+                    }
+                ],
+            },
+        )
+        for ask, parse_error in (
+            (lambda: service.chat("PRIVATE-вопрос"), ROUTE_ERROR),
+            (lambda: chat.respond("PRIVATE-ответ"), TRAINING_ROUTE_ERROR),
+        ):
+            for result, expected in (
+                (httpx.ConnectError("PRIVATE-network"), RoutingServiceError.NETWORK),
+                (httpx.Response(503, text="PRIVATE-error"), RoutingServiceError.UNAVAILABLE),
+                (httpx.Response(200, text="PRIVATE-error"), RoutingServiceError.RESPONSE),
+                (httpx.Response(200, json={"status": "incomplete"}), RoutingServiceError.RESPONSE),
+                (malformed_decision, parse_error),
+            ):
+                with patch.object(httpx.Client, "send", side_effect=[result]) as send:
+                    message = error(ask)
+                assert message == expected and "PRIVATE" not in message and send.call_count == 1
+                assert "Повторите" in message or "разобрать" in message
+                assert chat.draft_id == "draft" and chat.ready and chat.last_reply == "Три раза?"
+                assert not store.chat_messages() and "PRIVATE" not in str(events)
+        with (
+            patch.dict(os.environ, {"FITAGENT_OFFLINE": "1"}),
+            patch.object(httpx.Client, "send") as send,
+        ):
+            assert error(lambda: guide.route("Вопрос", [])) == RoutingServiceError.OFFLINE
+            send.assert_not_called()
 
 
 def test_cloud_router_accepts_only_consistent_single_intent_spans():

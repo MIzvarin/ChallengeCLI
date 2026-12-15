@@ -91,6 +91,38 @@ class FitApiTest {
     }
 
     @Test
+    fun sendsConfirmationOnlyAfterExplicitCommand() = runTest {
+        val proposal = "Подтвердите изменение роста командой /confirm 42"
+        val saved = "Рост изменён."
+        val replies = listOf(proposal, saved).iterator()
+        val engine = testEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/auth/login" -> respondOk(login)
+                "/api/chat" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("Bearer one", request.headers[HttpHeaders.Authorization])
+                    respondOk(state.replace("Ваш рост?", replies.next()))
+                }
+                else -> error("Неожиданный запрос")
+            }
+        }
+        val api = FitApi(HttpClient(engine), tokens)
+        api.authenticate("user", "some-password", false)
+        assertEquals(proposal, api.state("Измени рост на 180 см").messages.single().content)
+        assertEquals(2, engine.requestHistory.size)
+        assertEquals(
+            """{"text":"Измени рост на 180 см"}""",
+            engine.requestHistory.last().body.toByteArray().decodeToString()
+        )
+        assertEquals(saved, api.state("/confirm 42").messages.single().content)
+        assertEquals(3, engine.requestHistory.size)
+        assertEquals(
+            """{"text":"/confirm 42"}""",
+            engine.requestHistory.last().body.toByteArray().decodeToString()
+        )
+    }
+
+    @Test
     fun registerRefreshChatAndLogout() = runTest {
         val engine = testEngine { request ->
             assertEquals("https", request.url.protocol.name)

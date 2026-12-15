@@ -12,6 +12,7 @@ import httpx
 from fitagent.domain import PROFILE_SEX_OPTIONS
 from fitagent.goal_workflow import ACCEPT_PLAN
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
+from fitagent.provider import RoutingServiceError
 from fitagent.rag_answer import format_grounded_answer, grounded_answers
 from fitagent.rag_chunks import corpus_digest, read_documentation
 from fitagent.rag_embeddings import embed_texts, embedding_settings
@@ -29,8 +30,8 @@ from fitagent.training import ACCEPT as ACCEPT_TRAINING
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 ROUTE_ERROR = (
-    "Не удалось определить, относится ли сообщение к справке. "
-    "Повторите сообщение или введите /help для списка команд."
+    "Помощник не смог разобрать сообщение. "
+    "Переформулируйте его или отправьте вопрос о приложении и просьбу о действии отдельно."
 )
 CLARIFY = "Уточните, о какой команде или действии в FitAgent вы спрашиваете."
 NO_ANSWER = f"Не знаю: в документации FitAgent не нашёл ответа на этот вопрос. {CLARIFY}"
@@ -63,7 +64,11 @@ history содержит предыдущие реплики пользоват�
 Не используй её как источник ответа и не повторяй прошлый вопрос вместо нового.
 
 clarify=true, если уточнение относится к использованию FitAgent, но из контекста нельзя
-однозначно выбрать команду или действие. Не добавляй нерешённое уточнение в questions.
+однозначно выбрать предмет вопроса. Функция и команда для её открытия обозначают одну тему.
+Если предмет понятен, смена действия с просмотра на редактирование не требует уточнения.
+Для вопроса о способе изменения данных не нужны новые значения или конкретное поле.
+Короткий ответ на вопрос помощника о значении поля или параметре тренировки — обычный чат.
+Не добавляй нерешённое уточнение в questions.
 Если неясно даже, что уточнение касается FitAgent, оставь его обычному чату.
 Во всех остальных случаях clarify=false.
 Если нет справочной части, верни questions=[] и parts=[]. Если всё сообщение — справка,
@@ -111,6 +116,9 @@ parts: help «Как открыть профиль и », ordinary «запиш�
 «Что увидит пользователь, если API вернёт сломанный JSON?» — только справка, parts=[].
 «Как записать вес 75 кг?» — questions=[{"text":"Как записать вес?",
 "describe_command":null,"search_query":null}], parts=[].
+После ответа «Профиль открывается командой /profile» вопрос «А как его изменить?» —
+questions=[{"text":"Как изменить профиль?","describe_command":null,"search_query":null}],
+parts=[], clarify=false. В том же контексте «Измени мой рост» — обычный чат.
 После ответа «Для этого есть график /tokens» вопрос «Как это работает?» —
 questions=[{"text":"Что делает команда /tokens?","describe_command":"/tokens",
 "search_query":null}], parts=[], clarify=false.
@@ -302,6 +310,8 @@ class DocumentationHelp:
                 payload["history_summary"] = history_summary
             data = self._structured(ROUTE_PROMPT, payload, schema, "help_route")
             return _route_result(text, history, history_summary, data)
+        except RoutingServiceError:
+            raise
         except (ValueError, TypeError):
             raise ValueError(ROUTE_ERROR) from None
 

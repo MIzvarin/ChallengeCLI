@@ -71,7 +71,22 @@ def read_targets(nutrition, payload, *, days=None):
     state = context.get("goal_state")
     if state and state.get("stage") != "execution":
         context["goal_state"] = None
-    targets = nutrition.structured(TARGET_PROMPT, TARGET_SCHEMA, context, "nutrition_targets")
+    prompt, schema = TARGET_PROMPT, TARGET_SCHEMA
+    if days is None:
+        schema = object_schema(
+            {
+                **TARGET_SCHEMA["properties"],
+                "meal_count": {"type": "integer", "minimum": 1},
+            }
+        )
+        prompt += """
+meal_count — общее число приёмов пищи за весь запрошенный период, а не число блюд или продуктов.
+Бери число из текущего запроса, затем из обычного режима питания. Если режим неизвестен,
+для полного дня планируй завтрак, обед и ужин. Например, на два полных дня по три приёма
+укажи 6. Для отдельного обеда — 1. Не переноси из прошлых меню их формат или порции."""
+    targets = nutrition.structured(prompt, schema, context, "nutrition_targets")
+    if days is None and targets["days"] and targets["meal_count"] < targets["days"]:
+        raise ValueError("Уточните число приёмов пищи на каждый день и повторите запрос.")
     if days is not None:
         targets["days"] = days
     seen = set()

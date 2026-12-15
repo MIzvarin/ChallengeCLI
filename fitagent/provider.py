@@ -13,6 +13,16 @@ MEMORY_URL = "https://opencode.ai/inference/go/openai/v1/responses"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 MEMORY_OUTPUT_LIMIT = 8192
 GO_CHAT_URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
+ROUTING_PURPOSES = {"help_route", "training_route", "assistant_tool"}
+
+
+class RoutingServiceError(ValueError):
+    """Only expose fixed, user-facing descriptions to chat routers."""
+
+    NETWORK = "Не удалось связаться с сервисом помощника. Повторите сообщение через минуту."
+    UNAVAILABLE = "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+    RESPONSE = "Сервис помощника прислал некорректный ответ. Повторите сообщение."
+    OFFLINE = "Сетевые запросы отключены. Для ответа включите доступ к облаку."
 
 
 def offline_mode():
@@ -95,6 +105,8 @@ class ModelClient:
         except (ValueError, KeyError, IndexError, TypeError):
             if purpose.startswith("safety_"):
                 raise SafetyValidationError(failure_reason) from None
+            if purpose in ROUTING_PURPOSES:
+                raise RoutingServiceError(RoutingServiceError.RESPONSE) from None
             raise ValueError(
                 "Модель не вернула полный структурированный ответ. Память не обновлена; повторите вопрос."
             ) from None
@@ -108,10 +120,14 @@ class ModelClient:
 
     def _post(self, url, payload, purpose, model, output_limit):
         if offline_mode():
+            if purpose in ROUTING_PURPOSES:
+                raise RoutingServiceError(RoutingServiceError.OFFLINE)
             raise ValueError("Сетевые запросы отключены. Для ответа включите доступ к облаку.")
         if not self.key:
             if purpose.startswith("safety_"):
                 raise SafetyValidationError("missing_api_key")
+            if purpose in ROUTING_PURPOSES:
+                raise RoutingServiceError(RoutingServiceError.UNAVAILABLE)
             raise ValueError("Заполните OPENCODE_API_KEY в .env и перезапустите fitagent.")
         request = {"purpose": purpose, "request_id": str(uuid4())}
         self.audit("api_request", {**request, "model": model, "output_limit": output_limit})
@@ -130,6 +146,8 @@ class ModelClient:
                 self.audit("api_error", {**request, "status": response.status_code})
                 if purpose.startswith("safety_"):
                     raise SafetyValidationError("http_error", http_status=response.status_code)
+                if purpose in ROUTING_PURPOSES:
+                    raise RoutingServiceError(RoutingServiceError.UNAVAILABLE)
                 raise ValueError(
                     f"API вернул HTTP {response.status_code}. Проверьте ключ и лимиты."
                 )
@@ -138,8 +156,19 @@ class ModelClient:
             if not isinstance(data, dict):
                 raise TypeError
             return data
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        except (
+            httpx.HTTPError,
+            KeyError,
+            IndexError,
+            TypeError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
             self.audit("api_error", {**request, "type": type(exc).__name__})
+            if purpose in ROUTING_PURPOSES:
+                if isinstance(exc, httpx.HTTPError):
+                    raise RoutingServiceError(RoutingServiceError.NETWORK) from None
+                raise RoutingServiceError(RoutingServiceError.RESPONSE) from None
             if purpose.startswith("safety_"):
                 reason = "response_protocol"
                 if isinstance(exc, httpx.TimeoutException):

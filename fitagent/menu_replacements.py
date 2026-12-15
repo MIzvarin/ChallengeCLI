@@ -13,6 +13,8 @@ from fitagent.nutrition_targets import (
 )
 from fitagent.shopping import number, plain, purchase
 
+MAX_REPLACEMENT_ROUNDS = 4
+
 PORTION = object_schema(
     {
         "id": {"type": "integer", "minimum": 1},
@@ -68,8 +70,11 @@ PROMPT = f"""Заверши подбор по исходной задаче на
 Не заменяй обязательный продукт, если пользователь явно требует именно его.
 Если из catalog уже можно составить полный подходящий рацион, верни meals для всего периода
 с названиями приёмов пищи и нужным количеством каждого реального ID на этот приём (г или мл;
-шт только для целой товарной упаковки). Пересчитай ориентировочные КБЖУ по карточкам и порциям
-в nutrition_summary. Если в карточке есть nutrition_per_100, используй эти проверенные значения
+шт только для целой товарной упаковки). Если передан meal_count, верни ровно столько
+приёмов пищи за весь период. Для готовой еды в title пиши только название приёма пищи.
+Для домашней готовки добавь в title название блюда из выбранных ингредиентов.
+Оставь nutrition_summary пустым, итоги рассчитает приложение.
+Если в карточке есть nutrition_per_100, используй эти проверенные значения
 на 100 г или 100 мл для расчёта порций. Для cook выбирай отдельные ингредиенты и указывай
 их вес до приготовления. Исключай готовые блюда и наборы на разогрев, даже если
 карточка найдена по названию нужного ингредиента. Учитывай единицы и фасовку.
@@ -78,6 +83,15 @@ PROMPT = f"""Заверши подбор по исходной задаче на
 Если не хватает подходящих карточек, верни queries из доступных категорий для замен,
 meals пустой. Не запрашивай все категории подряд. Если подходящих альтернатив больше нет,
 верни оба списка пустыми. В ответе должен быть только JSON по схеме."""
+
+
+def ready_meals(meals):
+    """Keep the dish name tied to the selected card, even if a draft title is stale."""
+    for index, meal in enumerate(meals, start=1):
+        label = meal["title"].strip().casefold()
+        if label not in {"завтрак", "второй завтрак", "обед", "полдник", "ужин", "перекус"}:
+            label = f"Приём пищи {index}"
+        yield dict(meal, title=label.capitalize())
 
 
 def priced_menu(nutrition, meals, summary, cards, budget, *, targets=None, totals_from_cards=False):
@@ -95,6 +109,7 @@ def priced_menu(nutrition, meals, summary, cards, budget, *, targets=None, total
     daily_portions = {}
     for meal in meals:
         portions = []
+        served = []
         for portion in meal["portions"]:
             product_id, measure = portion["id"], portion["measure"]
             product = cards[product_id]
@@ -105,13 +120,16 @@ def priced_menu(nutrition, meals, summary, cards, budget, *, targets=None, total
                 raise ValueError
             previous = amounts.get(product_id, (0, measure))[0]
             amounts[product_id] = (previous + amount, measure)
-            if "day" in meal:
-                daily_portions.setdefault(meal["day"], []).append(
-                    dict(product, amount=amount, measure=measure)
-                )
+            served.append(dict(product, amount=amount, measure=measure))
             portions.append(f"{plain(product['name'])} — {amount} {measure}")
+        if "day" in meal:
+            daily_portions.setdefault(meal["day"], []).extend(served)
         day_label = f"День {meal['day']} · " if "day" in meal else ""
         lines.append(f"**{day_label}{plain(meal['title'])}** · " + ", ".join(portions))
+        if totals_from_cards:
+            values = format_catalog_totals(catalog_totals(served))
+            if values:
+                lines[-1] += f". По карточкам — {values}."
     purchases = [purchase(cards[i], amount, measure) for i, (amount, measure) in amounts.items()]
     if len(purchases) > 100:
         raise ValueError
@@ -123,7 +141,8 @@ def priced_menu(nutrition, meals, summary, cards, budget, *, targets=None, total
             if totals:
                 lines.append(f"Итого за день {day} по карточкам — {totals}.")
     if estimated or daily_portions or totals_from_cards:
-        totals = format_catalog_totals(catalog_totals(purchases))
+        report["menu_totals"] = catalog_totals(purchases)
+        totals = format_catalog_totals(report["menu_totals"])
         summary = "По выбранным порциям за весь период — " + totals + "." if totals else ""
     return "\n\n".join([*lines, summary]), report
 
@@ -218,8 +237,38 @@ def rebuild_daily_menu(nutrition, payload, diet, proposal, catalog, *, assess, a
     return diet, proposal, assessment
 
 
+def unmatched_basket():
+    return {
+        "reason": "selection_error",
+        "text": (
+            "Не удалось подтвердить соответствие товаров меню. "
+            "Ссылка на корзину не создана. Повторите подбор позже."
+        ),
+        "products": [],
+        "evidence": "[]",
+    }
+
+
+def comparable_energy(payload, report):
+    """Keep replacements within the same adjustment range as portion_multiplier."""
+    original = payload.get("menu_totals", {}).get("kcal")
+    limits = payload.get("nutrition_targets", {}).get("limits", [])
+    if not original or any(limit["metric"] == "kcal" for limit in limits):
+        return True
+    bounds = report["menu_totals"].get("kcal")
+    if not bounds:
+        return False
+    amount = number(original)
+    return amount * Decimal("0.8") <= bounds[0] <= bounds[1] <= amount * Decimal("1.35")
+
+
 def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, assessment=None):
-    fallback = diet, proposal, assessment
+    if proposal["products"] and not (assessment and assessment.get("menu_match") is True):
+        proposal = unmatched_basket()
+        # Reassess the menu alone if the rejected basket cannot be replaced.
+        fallback = diet, proposal, None
+    else:
+        fallback = diet, proposal, assessment
     request = payload["nutrition_request"]
     terms = {
         "cook": INGREDIENT_TERMS,
@@ -234,7 +283,8 @@ def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, a
     estimated = bool(targets.get("estimates"))
     revision_limit = 3 if estimated else 2
     days = targets.get("days")
-    if days and days > 1 and any(limit["scope"] == "daily" for limit in targets["limits"]):
+    meal_count = payload.get("meal_count")
+    if days and days > 1:
         meal_schema = object_schema(
             {
                 "day": {"type": "integer", "minimum": 1, "maximum": days},
@@ -242,20 +292,22 @@ def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, a
             }
         )
     # A new category or a bounded correction is required to continue.
-    while True:
+    for _ in range(MAX_REPLACEMENT_ROUNDS):
         available = sorted(set(terms) - catalog.keys())
         queries = {"type": "array", "items": {"type": "string"}, "maxItems": min(4, len(available))}
         if available:
             queries["items"]["enum"] = available
         cards = {p["id"]: p for group in catalog.values() for p in group}
         meals_allowed = bool(cards) and revisions < revision_limit
+        if not available and not meals_allowed:
+            break
         schema = object_schema(
             {
                 "queries": queries,
                 "meals": {
                     "type": "array",
                     "items": meal_schema,
-                    "maxItems": 100 if meals_allowed else 0,
+                    "maxItems": (meal_count or 100) if meals_allowed else 0,
                 },
                 "nutrition_summary": string_schema(2000),
             }
@@ -269,22 +321,32 @@ def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, a
                     "initial_menu": diet,
                     "shopping_result": feedback,
                     "goal_feedback": goal_feedback,
-                    "catalog": catalog_with_nutrition(cards.values())
-                    if estimated
-                    else list(cards.values()),
+                    "catalog": catalog_with_nutrition(cards.values()),
                     "searched": list(catalog),
                 },
                 "nutrition_replacements",
             )
             searches = list(dict.fromkeys(step["queries"]))
             if step["meals"] and not searches:
+                if meal_count and len(step["meals"]) != meal_count:
+                    feedback = f"Нужны все приёмы пищи за период, всего {meal_count}."
+                    revisions += 1
+                    continue
+                meals = step["meals"]
+                if days and days > 1 and {meal["day"] for meal in meals} != set(range(1, days + 1)):
+                    feedback = f"Включи все дни с 1 по {days}."
+                    revisions += 1
+                    continue
+                if request["food_format"] == "ready":
+                    meals = list(ready_meals(meals))
                 revised, report = priced_menu(
                     nutrition,
-                    step["meals"],
-                    step["nutrition_summary"],
+                    meals,
+                    "",
                     cards,
                     request["budget_rub"],
                     targets=targets,
+                    totals_from_cards=True,
                 )
             elif step["meals"] and not estimated:
                 break
@@ -314,7 +376,20 @@ def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, a
             break
 
         if report["products"]:
+            if not comparable_energy(payload, report):
+                feedback = (
+                    "Проверь КБЖУ по этикеткам. Сохрани общую калорийность исходного меню "
+                    "при замене блюд и пересчитай порции."
+                )
+                revisions += 1
+                continue
             assessment = assess(revised, report) if assess else None
+            if assessment and assessment.get("menu_match") is False:
+                goal_feedback = assessment["description"]
+                if assessment["status"] == "clarify":
+                    break
+                revisions += 1
+                continue
             if not assessment or assessment["status"] == "fit":
                 return revised, report, assessment
             if not fallback[1]["products"]:
