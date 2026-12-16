@@ -2,9 +2,9 @@
 
 import json
 import re
-from time import monotonic
+from time import perf_counter
 
-from fitagent import training
+from fitagent import monitoring, training
 from fitagent.memory_schema import object_schema, string_schema
 from fitagent.plan_mcp import request_tool, serve_tools
 from fitagent.safety_schema import SAFETY_CONTEXT_ERROR, SAFETY_ERROR
@@ -53,7 +53,7 @@ def tool_value(service, name, arguments):
 
 
 def run_tool(service, name, arguments):
-    started = monotonic()
+    started = perf_counter()
     service.audit("mcp_started", {"operation": name})
     status = "mcp_failed"
     try:
@@ -79,8 +79,12 @@ def run_tool(service, name, arguments):
             raise ValueError(reason) from None
         raise ValueError(training.ERROR) from None
     finally:
+        if name in (training.CREATE, training.TODAY, training.CONFIRM):
+            monitoring.record(
+                "tool", name, started, error="training_failed" if status == "mcp_failed" else None
+            )
         service.audit(
-            status, {"operation": name, "duration_ms": round((monotonic() - started) * 1000)}
+            status, {"operation": name, "duration_ms": round((perf_counter() - started) * 1000)}
         )
 
 

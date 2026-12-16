@@ -12,6 +12,8 @@ from fitagent.goal_workflow import ACCEPT_PLAN
 from fitagent.meal_plan import plan_from_context
 from fitagent.nutrition import NutritionShopping
 from fitagent.onboarding import FACT_FIELDS, validate_wake_time
+from fitagent.operation_metrics import tool_attempt
+from fitagent.plan_mcp import NAME as PLAN_NAME
 from fitagent.plan_mcp import tool_call
 from fitagent.postgres import PostgresStorage
 from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient, offline_mode
@@ -59,9 +61,12 @@ def build_service(store):
         assistant_tools=True,
         documentation_help=DocumentationHelp(store, client, audit, index_path=index),
     )
-    service.chat_plan = lambda turn: plan_from_context(
-        service, turn["payload"], turn["memory"], shop=turn["shop"]
-    )
+
+    def chat_plan(turn):
+        with tool_attempt(PLAN_NAME):
+            return plan_from_context(service, turn["payload"], turn["memory"], shop=turn["shop"])
+
+    service.chat_plan = chat_plan
     return service
 
 

@@ -5,9 +5,9 @@ import json
 import os
 import signal
 import sys
-from time import monotonic
+from time import perf_counter
 
-from fitagent import daily_plan
+from fitagent import daily_plan, monitoring
 from fitagent.chat import basket_display
 from fitagent.meal_draft import MENU_ERROR
 from fitagent.meal_plan import PROFILE_ERROR, create_plan, plan_from_context
@@ -35,7 +35,7 @@ DAILY_TOOL = {
 
 
 def tool_call(service, arguments, turn=None, *, name=NAME):
-    started = monotonic()
+    started = perf_counter()
     details = {"operation": name}
     service.audit("mcp_started", details)
     invalid = "Укажите условия программы текстом до 2000 символов после /plan."
@@ -91,9 +91,11 @@ def tool_call(service, arguments, turn=None, *, name=NAME):
                 )
             ):
                 message = reason
+    if name in (NAME, daily_plan.NAME):
+        monitoring.record("tool", name, started, error="plan_failed" if failed else None)
     service.audit(
         "mcp_failed" if failed else "mcp_finished",
-        {**details, "duration_ms": round((monotonic() - started) * 1000)},
+        {**details, "duration_ms": round((perf_counter() - started) * 1000)},
     )
     return {"content": [{"type": "text", "text": message}], "isError": failed}
 

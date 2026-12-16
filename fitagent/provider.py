@@ -2,10 +2,13 @@
 
 import json
 import os
+from time import perf_counter
 from uuid import uuid4
 
 import httpx
 
+from fitagent import monitoring
+from fitagent.operation_metrics import failure_code, model_retry
 from fitagent.safety_schema import SafetyValidationError
 from fitagent.tokens import api_usage
 
@@ -40,7 +43,10 @@ class ModelClient:
         payload = {"model": self.model, "messages": messages, "stream": False}
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
-        data = self._post(self.url, payload, purpose, self.model, max_tokens)
+        return self._post(self.url, payload, purpose, self.model, max_tokens, self._chat_text)
+
+    @staticmethod
+    def _chat_text(data, purpose):
         try:
             choice = data["choices"][0]
             if choice.get("finish_reason") == "length":
@@ -72,7 +78,12 @@ class ModelClient:
         }
         if output_limit is not None:
             payload["max_output_tokens"] = output_limit
-        data = self._post(MEMORY_URL, payload, purpose, DEFAULT_MODEL, output_limit)
+        return self._post(
+            MEMORY_URL, payload, purpose, DEFAULT_MODEL, output_limit, self._structured_text
+        )
+
+    @staticmethod
+    def _structured_text(data, purpose):
         failure_reason = "response_protocol"
         try:
             if data["status"] != "completed":
@@ -118,7 +129,7 @@ class ModelClient:
             messages, schema_from_safety_messages(messages), purpose="safety_" + stage
         )
 
-    def _post(self, url, payload, purpose, model, output_limit):
+    def _post(self, url, payload, purpose, model, output_limit, parse):
         if offline_mode():
             if purpose in ROUTING_PURPOSES:
                 raise RoutingServiceError(RoutingServiceError.OFFLINE)
@@ -131,6 +142,9 @@ class ModelClient:
             raise ValueError("Заполните OPENCODE_API_KEY в .env и перезапустите fitagent.")
         request = {"purpose": purpose, "request_id": str(uuid4())}
         self.audit("api_request", {**request, "model": model, "output_limit": output_limit})
+        started = perf_counter()
+        data = None
+        error = "internal"
         try:
             with httpx.Client(timeout=httpx.Timeout(180, connect=15)) as client:
                 response = client.post(
@@ -143,6 +157,7 @@ class ModelClient:
                     json=payload,
                 )
             if response.status_code != 200:
+                error = f"http_{response.status_code}"
                 self.audit("api_error", {**request, "status": response.status_code})
                 if purpose.startswith("safety_"):
                     raise SafetyValidationError("http_error", http_status=response.status_code)
@@ -155,7 +170,6 @@ class ModelClient:
             self.audit("api_usage", {**request, **api_usage(data)})
             if not isinstance(data, dict):
                 raise TypeError
-            return data
         except (
             httpx.HTTPError,
             KeyError,
@@ -164,6 +178,7 @@ class ModelClient:
             json.JSONDecodeError,
             UnicodeDecodeError,
         ) as exc:
+            error = failure_code(exc)
             self.audit("api_error", {**request, "type": type(exc).__name__})
             if purpose in ROUTING_PURPOSES:
                 if isinstance(exc, httpx.HTTPError):
@@ -181,3 +196,19 @@ class ModelClient:
             raise ValueError(
                 "Не удалось получить ответ сервиса. Повторите запрос; проверьте подключение к интернету."
             ) from None
+
+        else:
+            error = "invalid_response"
+            result = parse(data, purpose)
+            error = None
+            return result
+        finally:
+            monitoring.record(
+                "llm",
+                purpose,
+                started,
+                error=error,
+                retry=model_retry.get(),
+                data=data if isinstance(data, dict) else None,
+                model=model,
+            )

@@ -1,7 +1,9 @@
 """Authenticated HTTP interface for the Android and web clients."""
 
 import re
+from contextlib import nullcontext
 from threading import BoundedSemaphore
+from time import perf_counter
 from typing import Literal, Optional
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
@@ -12,10 +14,17 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as HTTPError
 
 from fitagent.auth import authenticate, current_session, rotate, signing_key
+from fitagent.monitoring import chat_scope, lifespan, record
 from fitagent.postgres import PostgresStorage, database
 from fitagent.server import handle, poll
 
-app = FastAPI(title="FitAgent", docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
+app = FastAPI(
+    lifespan=lifespan,
+    title="FitAgent",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
+)
 BUSY = "Запрос уже обрабатывается. Подождите и повторите попытку."
 FAILED = "Не удалось обработать запрос. Повторите попытку позже."
 TURNS = BoundedSemaphore(3)
@@ -75,7 +84,8 @@ class ClientState(BaseModel):
 @app.middleware("http")
 async def privacy(request, call_next):
     try:
-        response = await call_next(request)
+        with chat_scope() if request.url.path == "/api/chat" else nullcontext():
+            response = await call_next(request)
     except Exception:
         # Never pass database errors, input, or provider responses to ASGI logs.
         response = JSONResponse({"detail": FAILED}, status_code=503)
@@ -171,4 +181,15 @@ def chat(data: ChatRequest, tasks: BackgroundTasks, identity=Depends(current_ses
     message = data.text.strip()
     if not message or "\x00" in message:
         raise HTTPException(422, FIELDS["text"])
-    return process(identity, tasks, message)
+    started = perf_counter()
+    error = None
+    try:
+        return process(identity, tasks, message)
+    except HTTPError as exc:
+        error = f"http_{exc.status_code}"
+        raise
+    except Exception:
+        error = "internal"
+        raise
+    finally:
+        record("agent", "chat", started, error=error)

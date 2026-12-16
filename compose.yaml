@@ -37,5 +37,44 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+  monitor-bot:
+    image: ${IMAGE:?}
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 192m
+    command: ["python", "-m", "fitagent.monitor_bot"]
+    env_file:
+      - ./telegram.env
+      - ./monitor.env
+    environment:
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:?}
+    volumes:
+      - ./monitor-state:/state
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+  grafana:
+    image: grafana/grafana@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file: ./grafana.env
+    environment:
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/json/fitagent.json
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deploy/grafana:/etc/grafana/provisioning:ro
 volumes:
+  grafana_data:
   pgdata:

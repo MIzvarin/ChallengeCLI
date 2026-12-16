@@ -11,6 +11,7 @@ from fitagent.nutrition_targets import (
     format_catalog_totals,
     portion_multiplier,
 )
+from fitagent.operation_metrics import model_attempt
 from fitagent.shopping import number, plain, purchase
 
 MAX_REPLACEMENT_ROUNDS = 4
@@ -197,19 +198,20 @@ def rebuild_daily_menu(nutrition, payload, diet, proposal, catalog, *, assess, a
             }
         )
         feedback = assessment["description"] if assessment else proposal["text"]
-        for _ in range(3):
+        for attempt in range(3):
             try:
-                step = nutrition.structured(
-                    DAILY_RECOVERY_PROMPT,
-                    schema,
-                    {
-                        **payload,
-                        "initial_menu": diet,
-                        "feedback": feedback,
-                        "catalog": list(cards.values()),
-                    },
-                    "nutrition_replacements",
-                )
+                with model_attempt(attempt > 0):
+                    step = nutrition.structured(
+                        DAILY_RECOVERY_PROMPT,
+                        schema,
+                        {
+                            **payload,
+                            "initial_menu": diet,
+                            "feedback": feedback,
+                            "catalog": list(cards.values()),
+                        },
+                        "nutrition_replacements",
+                    )
                 revised, report = priced_menu(
                     nutrition,
                     step["meals"],
@@ -313,19 +315,20 @@ def complete_menu(nutrition, payload, diet, proposal, catalog, *, assess=None, a
             }
         )
         try:
-            step = nutrition.structured(
-                PROMPT,
-                schema,
-                {
-                    **payload,
-                    "initial_menu": diet,
-                    "shopping_result": feedback,
-                    "goal_feedback": goal_feedback,
-                    "catalog": catalog_with_nutrition(cards.values()),
-                    "searched": list(catalog),
-                },
-                "nutrition_replacements",
-            )
+            with model_attempt(revisions > 0):
+                step = nutrition.structured(
+                    PROMPT,
+                    schema,
+                    {
+                        **payload,
+                        "initial_menu": diet,
+                        "shopping_result": feedback,
+                        "goal_feedback": goal_feedback,
+                        "catalog": catalog_with_nutrition(cards.values()),
+                        "searched": list(catalog),
+                    },
+                    "nutrition_replacements",
+                )
             searches = list(dict.fromkeys(step["queries"]))
             if step["meals"] and not searches:
                 if meal_count and len(step["meals"]) != meal_count:

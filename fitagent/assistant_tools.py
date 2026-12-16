@@ -6,6 +6,7 @@ from statistics import mean
 
 from fitagent import training
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
+from fitagent.operation_metrics import tool_attempt
 from fitagent.provider import RoutingServiceError
 from fitagent.state_storage import weight_rows
 
@@ -160,8 +161,9 @@ def run_tools(service, question, memory, history):
             # One immutable set of validated changes per turn. Replays are idempotent.
             name = "finish"
         if name.startswith("clarify_"):
-            memory["proposals"] = []
-            return QUESTIONS[name.removeprefix("clarify_")]
+            with tool_attempt(name):
+                memory["proposals"] = []
+                return QUESTIONS[name.removeprefix("clarify_")]
         if name in {"finish", "chat"}:
             if changes and not prepared:
                 name = "update" if patch or any(op["fact_id"] for op in operations) else "create"
@@ -182,18 +184,20 @@ def run_tools(service, question, memory, history):
             raise ValueError(FAILED)
         seen.append(call)
         if name in {"create", "update"}:
-            if not changes:
-                return QUESTIONS["value"]
-            memory["goal_managed"] = True
-            memory["tool_changes"] = True
-            service.actions.prepare(memory, question, dialogue=history)
-            prepared = True
-            payload["changes"] = []
-            result = "Изменения подготовлены. Для сохранения требуется подтверждение."
-            answers.append(result)
+            with tool_attempt(name):
+                if not changes:
+                    return QUESTIONS["value"]
+                memory["goal_managed"] = True
+                memory["tool_changes"] = True
+                service.actions.prepare(memory, question, dialogue=history)
+                prepared = True
+                payload["changes"] = []
+                result = "Изменения подготовлены. Для сохранения требуется подтверждение."
+                answers.append(result)
         else:
             try:
-                result = read_tool(service, call, memory, rows)
+                with tool_attempt(name):
+                    result = read_tool(service, call, memory, rows)
             except Exception:
                 raise ValueError(FAILED) from None
             if name == "weights":

@@ -8,6 +8,7 @@ from uuid import uuid4
 from fitagent.domain import profile_for_model
 from fitagent.goal_state import EXECUTION, read_state
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
+from fitagent.operation_metrics import model_attempt
 from fitagent.safety import SafetyBlocked
 from fitagent.state_storage import read_training_program, write_training_program
 
@@ -250,8 +251,9 @@ def request_proposal(client, payload):
 
 def timed_proposal(client, payload):
     timing = payload["block_minutes"]
-    for _ in range(2):
-        question, days = request_proposal(client, payload)
+    for attempt in range(2):
+        with model_attempt(attempt > 0):
+            question, days = request_proposal(client, payload)
         if not timing or days is None:
             return question, days
         mismatches = [day for day, entries in days.items() if not matches_timing(entries, timing)]

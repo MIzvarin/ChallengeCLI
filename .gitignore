@@ -18,3 +18,7 @@ node_modules/
 
 # Local Codex conversation exports
 codex-session-*.md
+/grafana.env
+/monitor.env
+/telegram.env
+/monitor-state/

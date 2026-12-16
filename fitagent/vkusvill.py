@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from fitagent.nutrition_schema import PRODUCT_TERMS, READY_DISH_TERMS
+from fitagent.operation_metrics import tool_attempt
 
 MCP_URL = "https://mcp.vkusvill.ru/mcp"
 PROTOCOL = "2025-03-26"
@@ -185,7 +186,8 @@ class VkusvillClient:
         backoffs = SEARCH_BACKOFF if name == "vkusvill_products_search" else ()
         for attempt, backoff in enumerate((*backoffs, None), start=1):
             try:
-                return self._call_once(name, arguments)
+                with tool_attempt(name, retry=attempt > 1):
+                    return self._call_once(name, arguments)
             except httpx.HTTPError as error:
                 retry = search_retry(error, backoff) if backoff is not None else None
                 if retry is None:

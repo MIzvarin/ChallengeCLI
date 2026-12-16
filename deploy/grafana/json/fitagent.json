@@ -1,0 +1,724 @@
+{
+  "title": "FitAgent · Работа сервиса",
+  "uid": "fitagent",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Ответы агента",
+      "description": "Все завершённые обращения, включая ошибки.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'agent'"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Вызовы LLM",
+      "description": "",
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Токены",
+      "description": "Сумма входных и выходных токенов. Кеш входит во входные токены.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(sum(input_tokens),0) + coalesce(sum(output_tokens),0)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Расходы, USD",
+      "description": "Сумма цен провайдера и оценок по тарифу DeepSeek Flash. Запросы без цены исключены. Ниже приведена разбивка.",
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 9,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "noValue": "Нет цены"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(cost_usd)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Эквивалент Flash, USD",
+      "description": "Оценка запросов DeepSeek Flash с известным расходом токенов, включая покрытые подпиской. К сумме расходов не прибавляется.",
+      "gridPos": {
+        "x": 13,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 9,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "yellow"
+          },
+          "noValue": "Нет цены"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(flash_usd)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Ошибки",
+      "description": "События с ошибкой на всех уровнях. Одно обращение к агенту может вызвать несколько ошибок.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND error IS NOT NULL"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Повторы",
+      "description": "Количество повторных попыток, включая неудачные.",
+      "gridPos": {
+        "x": 21,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*)\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND retry"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Токены за 5 минут",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at,'5m'),\nsum(input_tokens - cached_tokens) AS \"Вход без кеша\", sum(input_tokens) FILTER (WHERE cached_tokens IS NULL) AS \"Вход без разбивки\", sum(cached_tokens) AS \"Из кеша\", sum(output_tokens) AS \"Выход\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'\nGROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Стоимость по источникам, USD",
+      "description": "Если провайдер не вернул цену, применяется тариф DeepSeek Flash. Вызовы без данных о стоимости отображаются отдельно.",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 9,
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Вызовы"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE cost_source WHEN 'provider' THEN 'Провайдер' WHEN 'estimate' THEN 'Оценка DeepSeek Flash' ELSE 'Нет цены' END AS \"Источник\", count(*) AS \"Вызовы\", round(sum(cost_usd),9) AS \"Сумма, USD\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'\nGROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Агент целиком · время ответа",
+      "description": "За каждые 5 минут. P95 и P99 показывают время, в которое укладывается 95% и 99% вызовов соответственно.",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at,'5m'),\navg(duration_ms) AS \"Среднее\", percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS \"P95\", percentile_cont(0.99) WITHIN GROUP (ORDER BY duration_ms) AS \"P99\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'agent'\nGROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Запрос к LLM · время ответа",
+      "description": "За каждые 5 минут. P95 и P99 показывают время, в которое укладывается 95% и 99% вызовов соответственно.",
+      "gridPos": {
+        "x": 8,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at,'5m'),\navg(duration_ms) AS \"Среднее\", percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS \"P95\", percentile_cont(0.99) WITHIN GROUP (ORDER BY duration_ms) AS \"P99\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'\nGROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Вызов инструмента · время ответа",
+      "description": "За каждые 5 минут. P95 и P99 показывают время, в которое укладывается 95% и 99% вызовов соответственно.",
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at,'5m'),\navg(duration_ms) AS \"Среднее\", percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS \"P95\", percentile_cont(0.99) WITHIN GROUP (ORDER BY duration_ms) AS \"P99\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'tool'\nGROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Инструменты",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 13,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT name AS \"Инструмент\", count(*) AS \"Вызовы\", round(avg(duration_ms)::numeric,1) AS \"Среднее, мс\", round((percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms))::numeric,1) AS \"P95, мс\", count(error) AS \"Ошибки\", count(*) FILTER (WHERE retry) AS \"Повторы\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'tool'\nGROUP BY 1 ORDER BY 2 DESC, 1"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Ошибки и повторные попытки",
+      "description": "Неудачный повтор входит в оба счётчика. Строки с успешным результатом показывают только успешные повторы.",
+      "gridPos": {
+        "x": 13,
+        "y": 20,
+        "w": 11,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE kind WHEN 'agent' THEN 'Агент' WHEN 'llm' THEN 'LLM' ELSE 'Инструмент' END AS \"Уровень\", name AS \"Операция\", coalesce(error, 'Успех') AS \"Результат\", count(error) AS \"Ошибки\", count(*) FILTER (WHERE retry) AS \"Повторы\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND (error IS NOT NULL OR retry)\nGROUP BY 1,2,3 ORDER BY 4 DESC,5 DESC,1,2,3"
+        }
+      ]
+    }
+  ]
+}
