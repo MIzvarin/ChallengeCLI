@@ -9,8 +9,7 @@ import httpx
 _URL = "http://grafana:3000/api/ds/query"
 _FAILED = "Не удалось получить метрики из Grafana. Повторите запрос через минуту."
 
-# Keep the five-minute window independent of midnight. The budget counts calls
-# completed today, even when the response to the user crosses the day boundary.
+# Include pending reservations in alerts. Before migration, use completed calls.
 _CHECKS = """
 WITH recent AS (
     SELECT duration_ms, error FROM monitoring.events
@@ -21,8 +20,10 @@ SELECT json_build_object(
     'requests', count(*),
     'errors', count(error),
     'p95_ms', coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms), 0),
-    'usd', (SELECT coalesce(sum(flash_usd), 0) FROM monitoring.events
-            WHERE kind = 'llm' AND occurred_at >= {start} AND occurred_at < {end})
+    'usd', coalesce(
+            (SELECT usd FROM daily_spending WHERE day = ({start} AT TIME ZONE 'Europe/Moscow')::date),
+            (SELECT coalesce(sum(flash_usd), 0) FROM monitoring.events
+            WHERE kind = 'llm' AND occurred_at >= {start} AND occurred_at < {end}))
 )::text AS report FROM recent
 """
 
@@ -126,5 +127,5 @@ def summary(start, end):
 
 
 def checks(midnight, now):
-    """Read today's Flash equivalent and the last five minutes of agent responses."""
+    """Read today's reserved and settled cost and the last five minutes of agent responses."""
     return _query(_CHECKS, _utc(midnight), _utc(now))

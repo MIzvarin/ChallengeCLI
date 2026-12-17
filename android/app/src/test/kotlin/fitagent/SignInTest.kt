@@ -23,6 +23,8 @@ class SignInTest {
         }
         ui.onNodeWithText("Создать аккаунт").performScrollTo().performClick()
         ui.onNodeWithText("DeepSeek через OpenCode Go", substring = true).assertExists()
+        ui.onNodeWithText("GPT 6 Luna", substring = true).assertExists()
+        ui.onNodeWithText("до 30 дней", substring = true).assertExists()
         ui.onNodeWithText("Зарегистрироваться").performScrollTo().performClick()
         ui.waitUntil(10_000) {
             ui.onAllNodesWithText("Логин должен", substring = true).fetchSemanticsNodes().isNotEmpty()

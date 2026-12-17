@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (session.active) session.refresh(silent = true)
+        if (session.active) session.refresh(silent = true, open = true)
     }
 }
 
@@ -141,7 +141,9 @@ private fun SignIn(session: Session) {
             }, Modifier.fillMaxWidth(), enabled = !session.busy
         ) { Text(if (register) "Уже есть аккаунт? Войти" else "Создать аккаунт") }
         Text(
-            "Для подготовки ответов данные из чата и профиля передаются DeepSeek через OpenCode Go.",
+            "Для подготовки ответов данные чата и профиля передаются в DeepSeek через OpenCode Go. " +
+                "Для выбора действий и справки используется GPT 6 Luna. " +
+                "Поставщик Luna может хранить данные запроса до 30 дней.",
             color = Muted, style = MaterialTheme.typography.bodySmall
         )
     }
@@ -199,7 +201,7 @@ private fun ColumnScope.Workspace(session: Session) {
                     DropdownMenuItem({ Text(label) }, onClick = {
                         menu = false
                         submit(command)
-                    }, enabled = !session.busy && state != null)
+                    }, enabled = session.canSend(command) && state != null)
                 }
                 HorizontalDivider()
                 DropdownMenuItem({ Text("Выйти из аккаунта") }, onClick = {

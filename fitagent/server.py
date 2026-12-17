@@ -6,9 +6,11 @@ from datetime import datetime
 from pathlib import Path
 
 from fitagent import daily_plan, training
+from fitagent.deadline import time_budget
 from fitagent.documentation_help import DocumentationHelp
 from fitagent.domain import PROFILE_SEX_OPTIONS
 from fitagent.goal_workflow import ACCEPT_PLAN
+from fitagent.limits import TURNS
 from fitagent.meal_plan import plan_from_context
 from fitagent.nutrition import NutritionShopping
 from fitagent.onboarding import FACT_FIELDS, validate_wake_time
@@ -17,6 +19,7 @@ from fitagent.plan_mcp import NAME as PLAN_NAME
 from fitagent.plan_mcp import tool_call
 from fitagent.postgres import PostgresStorage
 from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient, offline_mode
+from fitagent.provider_failure import raise_if_failed
 from fitagent.service import FitnessService
 from fitagent.tokens import usage_text
 from fitagent.vkusvill import VkusvillClient
@@ -162,6 +165,8 @@ def command(service, text):
         return service.memory.command(text)
     elif name == "/plan":
         result = tool_call(service, {"requirements": argument})
+        if result["isError"]:
+            raise_if_failed()
         if result["isError"] or argument.casefold() == "последняя корзина":
             return result["content"][0]["text"]
     elif name.startswith("/") and name not in {"/confirm", "/cancel", "/training"}:
@@ -214,26 +219,47 @@ def snapshot(service):
     }
 
 
+@time_budget(None)
 def daily_task(uid, session):
+    store = PostgresStorage(uid)
     try:
-        _generate_daily(uid, session)
+        with TURNS.slot(("daily", uid)) as status:
+            if status == "busy":
+                # Another opening already queued this account's plan.
+                return
+            if status == "wait":
+                service = build_service(store)
+                if service.client.session_id != session:
+                    return
+                result = tool_call(service, {}, name=daily_plan.NAME)
+                if not result["isError"]:
+                    return
+                failure = result["content"][0]["text"]
+            else:
+                failure = (
+                    "Из-за высокой нагрузки не удалось подготовить план на сегодня. "
+                    "Откройте чат ещё раз через минуту."
+                )
     except Exception:
-        # A detached task must not expose driver errors or private data through ASGI.
+        # Never pass provider or driver errors to the chat.
+        failure = daily_plan.ERROR
+    try:
+        now = datetime.now().astimezone()
+        with store.connect():
+            if store.session_id() == session and store.daily_plan_status(now) == "missing":
+                store.message("assistant", failure, now, "control", session=session)
+    except Exception:
+        # The database may itself be unavailable. Reopening checks for a missing plan.
         return
 
 
-def _generate_daily(uid, session):
-    service = build_service(PostgresStorage(uid))
-    if service.client.session_id != session:
-        return
-    result = tool_call(service, {}, name=daily_plan.NAME)
-    if result["isError"] and service.store.session_id() == session:
-        service.store.message(
-            "assistant", result["content"][0]["text"], service.clock(), "control", session=session
-        )
+def _schedule_daily(service, tasks):
+    store = service.store
+    if service.current_profile() and store.daily_plan_status(service.clock()) == "missing":
+        tasks.add_task(daily_task, store.account_id, service.client.session_id)
 
 
-def poll(store, sid):
+def poll(store, sid, tasks=None):
     # Read a consistent view while another request is waiting for the model.
     with store.connect():
         window = saved_window(store, sid)
@@ -241,6 +267,8 @@ def poll(store, sid):
             return None
         service = build_service(store)
         restore(service, window)
+        if tasks is not None:
+            _schedule_daily(service, tasks)
         return snapshot(service)
 
 
@@ -271,10 +299,6 @@ def handle(store, sid, tasks, text=None):
     schedule = (
         first or not had_profile or (text and text.casefold() in {training.ACCEPT, ACCEPT_PLAN})
     )
-    if (
-        schedule
-        and service.current_profile()
-        and store.daily_plan_status(service.clock()) == "missing"
-    ):
-        tasks.add_task(daily_task, store.account_id, service.client.session_id)
+    if schedule:
+        _schedule_daily(service, tasks)
     return snapshot(service)

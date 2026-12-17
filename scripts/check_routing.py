@@ -1,4 +1,4 @@
-"""Measure cloud help routing using synthetic messages and dialogue history."""
+"""Measure the joint help, menu and read-tool router on synthetic dialogues."""
 
 import argparse
 import json
@@ -50,10 +50,12 @@ CASES = (
 )
 
 
-def classify(guide, message, previous=None, subject=None):
+def classify(guide, message, previous=None, subject=None, *, plan):
     history = [{"role": "assistant", "content": previous}] if previous else []
     try:
-        questions, ordinary, clarify = guide.route(message, history)
+        questions, ordinary, clarify = guide.route(
+            message, history, routing=plan, today="2026-12-17"
+        )
     except ValueError:
         return "error"
     if clarify:
@@ -71,9 +73,17 @@ def online(guide):
     totals = Counter()
     for number, (expected, *dialogue) in enumerate(CASES, 1):
         events.clear()
-        actual = classify(guide, *dialogue)
+        plan = {}
+        actual = classify(guide, *dialogue, plan=plan)
         usage = collect_usage(events)
         result = {"case": number, "expected": expected, "actual": actual}
+        if plan:
+            result["menu"] = plan["menu"]
+            result["tools"] = [step["tool"] for step in plan["tools"]]
+            expected_menu = "план питания" in dialogue[0].lower()
+            expected_tools = ["clarify_height"] if dialogue[0] == "Измени мой рост" else []
+            totals["wrong_menu"] += expected_menu != result["menu"]
+            totals["wrong_tools"] += expected_tools != result["tools"]
         for key in ("requests", "incomplete_requests", "input_tokens", "output_tokens"):
             result[key] = usage[key]
             totals[key] += usage[key] or 0
@@ -81,25 +91,32 @@ def online(guide):
         totals["unexpected_request_count"] += usage["requests"] != 1
         print(json.dumps(result), flush=True)
     print(json.dumps({"summary": dict(totals)}), flush=True)
-    return int(bool(totals["mismatches"] or totals["unexpected_request_count"]))
+    return int(
+        bool(
+            totals["mismatches"]
+            or totals["unexpected_request_count"]
+            or totals["wrong_menu"]
+            or totals["wrong_tools"]
+        )
+    )
 
 
 def offline(guide):
-    # Simulate one failed request without accessing the provider or using a real key.
+    # Simulate failed routing attempts without contacting the provider.
     with patch.object(httpx.Client, "send", side_effect=httpx.ConnectError("offline")) as send:
         try:
-            guide.route(CASES[0][1], [])
+            guide.route(CASES[0][1], [], routing={}, today="2026-12-17")
         except ValueError as exc:
-            if str(exc) == RoutingServiceError.NETWORK and send.call_count == 1:
-                print(json.dumps({"offline": {"requests_blocked": 1}}))
+            if str(exc) == RoutingServiceError.NETWORK and send.call_count == 2:
+                print(json.dumps({"offline": {"requests_blocked": 2}}))
                 return 0
-    print("При сбое сети ожидалась одна попытка обращения и сообщение об ошибке связи.")
+    print("При сбое сети ожидались две попытки обращения и сообщение об ошибке связи.")
     return 1
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Проверка маршрутизации справки FitAgent. Запросы расходуют квоту OpenCode Go."
+        description="Проверка маршрутизации справки, меню и инструментов FitAgent. Запросы расходуют квоту OpenCode Go."
     )
     parser.add_argument("--offline", action="store_true", help="Имитировать сбой сети без запросов")
     args = parser.parse_args(argv)

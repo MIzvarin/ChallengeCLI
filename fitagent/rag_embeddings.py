@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 
+from fitagent.inference import post
 from fitagent.provider import offline_mode
 from fitagent.tokens import api_usage
 
@@ -52,13 +53,15 @@ def embed_texts(client, settings, texts, *, audit=None):
             request = {"purpose": "help_embeddings", "request_id": str(uuid4())}
             audit("api_request", request)
         try:
-            response = client.post(
+            response = post(
+                client,
                 endpoint,
                 headers={
                     "User-Agent": "fitagent/0.1.0",
                     **({"Authorization": f"Bearer {key}"} if key else {}),
                 },
-                json={"model": model, "input": batch, "encoding_format": "float"},
+                purpose="help_embeddings",
+                payload={"model": model, "input": batch, "encoding_format": "float"},
             )
         except httpx.HTTPError:
             raise ValueError(

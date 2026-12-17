@@ -99,6 +99,10 @@ def test_postgres_reports():
             def execute(url, **kwargs):
                 sql = kwargs["json"]["queries"][0]["rawSql"]
                 sql = sql.replace("monitoring.events", "sample")
+                sql = sql.replace(
+                    "FROM daily_spending",
+                    "FROM (SELECT NULL::date AS day, NULL::numeric AS usd) empty_ledger",
+                )
                 # Freeze the database clock alongside the synthetic events.
                 sql = sql.replace("now()", f"TIMESTAMPTZ '{NOW.isoformat()}'")
                 return frame(conn.exec_driver_sql(sql).scalar())

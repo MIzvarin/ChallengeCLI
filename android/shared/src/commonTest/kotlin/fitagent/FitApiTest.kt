@@ -5,6 +5,7 @@ import io.ktor.client.engine.mock.*
 import io.ktor.http.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class FitApiTest {
@@ -110,16 +111,62 @@ class FitApiTest {
         api.authenticate("user", "some-password", false)
         assertEquals(proposal, api.state("Измени рост на 180 см").messages.single().content)
         assertEquals(2, engine.requestHistory.size)
-        assertEquals(
-            """{"text":"Измени рост на 180 см"}""",
-            engine.requestHistory.last().body.toByteArray().decodeToString()
-        )
+        assertEquals("Измени рост на 180 см", chatBody(engine)["text"]?.jsonPrimitive?.content)
         assertEquals(saved, api.state("/confirm 42").messages.single().content)
         assertEquals(3, engine.requestHistory.size)
-        assertEquals(
-            """{"text":"/confirm 42"}""",
-            engine.requestHistory.last().body.toByteArray().decodeToString()
-        )
+        assertEquals("/confirm 42", chatBody(engine)["text"]?.jsonPrimitive?.content)
+    }
+
+    private suspend fun chatBody(engine: MockEngine) =
+        Json.parseToJsonElement(engine.requestHistory.last().body.toByteArray().decodeToString()).jsonObject
+
+    @Test
+    fun retriesSameMessageAcrossRefreshAndPollingUntilSuccess() = runTest {
+        val statuses = listOf(
+            HttpStatusCode.GatewayTimeout, HttpStatusCode.Conflict, HttpStatusCode.OK, HttpStatusCode.OK
+        ).iterator()
+        val engine = testEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/auth/login" -> respondOk(login)
+                "/api/chat" -> {
+                    assertNull(request.headers["X-Chat-Open"])
+                    respond(state, statuses.next())
+                }
+                "/api/state" -> respondOk(state)
+                else -> error("Неожиданный запрос")
+            }
+        }
+        val api = FitApi(HttpClient(engine), tokens)
+        api.authenticate("user", "some-password", false)
+        assertContains(assertFailsWith<ApiError> { api.state("Тест") }.explanation, "Время обработки истекло")
+        val body = chatBody(engine)
+        assertTrue(body.getValue("localId").jsonPrimitive.content.matches(
+            Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+        ))
+        api.state()
+        assertEquals("1", engine.requestHistory.last().headers["X-Chat-Open"])
+        api.state(open = false)
+        assertNull(engine.requestHistory.last().headers["X-Chat-Open"])
+        assertFailsWith<ApiError> { api.state("Тест") }
+        assertEquals(body, chatBody(engine))
+        api.state("Тест")
+        assertEquals(body, chatBody(engine))
+        api.state("Тест")
+        assertNotEquals(body, chatBody(engine))
+    }
+
+    @Test
+    fun finalConflictResetsLocalId() = runTest {
+        val engine = testEngine {
+            if (it.url.encodedPath == "/api/auth/login") respondOk(login)
+            else respond("""{"detail":"Проверьте чат."}""", HttpStatusCode.Conflict, headersOf("X-Chat-Final", "1"))
+        }
+        val api = FitApi(HttpClient(engine), tokens)
+        api.authenticate("user", "some-password", false)
+        assertFailsWith<ApiError> { api.state("Тест") }
+        val body = chatBody(engine)
+        assertFailsWith<ApiError> { api.state("Тест") }
+        assertNotEquals(body, chatBody(engine))
     }
 
     @Test
@@ -159,6 +206,7 @@ class FitApiTest {
         assertFalse(api.signedIn)
         assertNull(tokens.read())
         assertEquals(5, engine.requestHistory.size)
+        assertContentEquals(engine.requestHistory[1].body.toByteArray(), engine.requestHistory[3].body.toByteArray())
     }
 
     @Test
@@ -180,6 +228,83 @@ class FitApiTest {
         assertFalse(assertFailsWith<ApiError> { api.state("тест") }.explanation.contains("secret"))
         assertTrue(api.signedIn)
         assertEquals(2, engine.requestHistory.size)
+    }
+
+    @Test
+    fun showsLimitAndQueueDetailsWithoutReplayingTheRequest() = runTest {
+        val cases = listOf(
+            HttpStatusCode.TooManyRequests to "Лимит запросов исчерпан. Повторите через 2 минуты.",
+            HttpStatusCode.TooManyRequests to "Дневной бюджет исчерпан. Доступ восстановится в 00:00 МСК.",
+            HttpStatusCode.ServiceUnavailable to "Очередь заполнена. Повторите через 2 минуты.",
+        )
+        val replies = cases.iterator()
+        val engine = testEngine {
+            if (it.url.encodedPath == "/api/auth/login") respondOk(login)
+            else {
+                val (status, detail) = replies.next()
+                respond("""{"detail":"$detail"}""", status, headersOf(HttpHeaders.RetryAfter, "120"))
+            }
+        }
+        val api = FitApi(HttpClient(engine), tokens)
+        api.authenticate("user", "some-password", false)
+        for ((_, message) in cases) {
+            val failure = assertFailsWith<ApiError> { api.state("Как дела?") }
+            assertEquals(message, failure.explanation)
+            assertEquals(120, failure.retryAfter)
+        }
+        assertEquals(4, engine.requestHistory.size)
+    }
+
+    @Test
+    fun manualRetryKeepsLocalIdAfterQueueRejectionOrTimeoutAndStateRefresh() = runTest {
+        val cases = listOf(
+            HttpStatusCode.ServiceUnavailable to "Очередь заполнена. Повторите запрос через минуту.",
+            HttpStatusCode.GatewayTimeout to
+                "Время обработки истекло. Обновите чат и проверьте результат перед повторной отправкой.",
+        )
+        for ((status, message) in cases) {
+            var sends = 0
+            val engine = testEngine { request ->
+                when (request.url.encodedPath) {
+                    "/api/auth/login" -> respondOk(login)
+                    "/api/state" -> respondOk(state)
+                    "/api/chat" -> if (++sends == 1) {
+                        val content = if (status == HttpStatusCode.GatewayTimeout) "<h1>Gateway Timeout</h1>"
+                            else """{"detail":"$message"}"""
+                        respond(content, status, headersOf(HttpHeaders.RetryAfter, "60"))
+                    } else respondOk(state)
+                    else -> error("Неожиданный запрос")
+                }
+            }
+            val api = FitApi(HttpClient(engine), tokens)
+            api.authenticate("user", "some-password", false)
+            val failure = assertFailsWith<ApiError> { api.state("Принять") }
+            assertEquals(message, failure.explanation)
+            assertEquals(60, failure.retryAfter)
+            val initial = chatBody(engine)
+            assertTrue(initial.getValue("localId").jsonPrimitive.content.isNotBlank())
+            api.state()
+            delay(60_000)
+            assertEquals(1, sends)
+            api.state("Принять")
+            assertEquals(2, sends)
+            assertEquals(initial, chatBody(engine))
+        }
+    }
+
+    @Test
+    fun rejectsTechnicalOverloadMessageAndInvalidRetryInterval() = runTest {
+        tokens.save("valid")
+        val engine = testEngine {
+            if (it.url.encodedPath == "/api/auth/refresh") respondOk(login)
+            else respond(
+                """{"detail":"Ошибка Traceback secret"}""", HttpStatusCode.ServiceUnavailable,
+                headersOf(HttpHeaders.RetryAfter, "-1")
+            )
+        }
+        val error = assertFailsWith<ApiError> { FitApi(HttpClient(engine), tokens).state("Тест") }
+        assertEquals("Сервис временно недоступен. Повторите попытку позже.", error.explanation)
+        assertEquals(0, error.retryAfter)
     }
 
     @Test

@@ -20,14 +20,16 @@ def _is_planning_reply(service, text):
     return state is not None and state["stage"] == PLANNING
 
 
-def route_tools(service, question, memory, history, *, manage_goal, explicit_plan):
+def route_tools(service, question, memory, history, *, manage_goal, explicit_plan, routing=None):
     """Return whether to resume planning and any answer from assistant tools."""
     planning_reply = manage_goal and _is_planning_reply(service, question)
     if explicit_plan or planning_reply:
         # Neither a menu request nor a planning prompt can close a task or goal.
         memory["completion"] = "none"
     elif service.assistant_tools and manage_goal:
-        return False, run_tools(service, question, memory, history)
+        return False, run_tools(
+            service, question, memory, history, plan=routing["tools"] if routing else None
+        )
     return planning_reply, None
 
 
@@ -56,7 +58,10 @@ def route_nutrition(
     planning_reply=False,
     pending=None,
     route=None,
+    routing=None,
 ):
+    if routing and not routing["menu"] and not (explicit_plan or pending or route):
+        return None
     if planning_reply and not pending:
         return None
     topic = memory["dialogue"]
@@ -98,19 +103,27 @@ def chat_turn(service, text):
         raise ValueError("Введите ответ или вопрос.")
     session = service.store.session_id()
     text, help_prefix = original, ""
+    routing = None
     guide = service.documentation_help
     if (
         guide is not None
         and not service.onboarding.accepts_standalone_answer(original)
         and not _is_planning_reply(service, original)
     ):
-        text, help_prefix = guide.prepare_turn(original, session, service.clock)
+        if (
+            service.assistant_tools
+            and service.nutrition
+            and service.current_profile()
+            and service.onboarding.state() is None
+        ):
+            routing = {}
+        text, help_prefix = guide.prepare_turn(original, session, service.clock, routing=routing)
         if not text:
             return help_prefix, None
-    return _dispatch(service, text, original, help_prefix, session)
+    return _dispatch(service, text, original, help_prefix, session, routing)
 
 
-def _dispatch(service, text, original, help_prefix, session):
+def _dispatch(service, text, original, help_prefix, session, routing):
     store = service.store
     command = text.casefold()
     if not service.current_profile() or service.onboarding.state() is not None:
@@ -135,7 +148,12 @@ def _dispatch(service, text, original, help_prefix, session):
         return response, None
     if response is None:
         return service._answer(
-            text, manage_goal=True, source_text=original, help_prefix=help_prefix, session=session
+            text,
+            manage_goal=True,
+            source_text=original,
+            help_prefix=help_prefix,
+            session=session,
+            routing=routing,
         )
     response = help_prefix + response
     if not store.save_training_exchange(session, original, response, service.clock()):

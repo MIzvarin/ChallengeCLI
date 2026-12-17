@@ -13,7 +13,7 @@ from fitagent.monitor_queries import summary
 from fitagent.provider import DEFAULT_MODEL, GO_CHAT_URL, ModelClient
 
 SECTIONS = {
-    "expensive": "Самые дорогие запросы по тарифу Flash",
+    "expensive": "Самые дорогие запросы по тарифам моделей",
     "slow": "Самые долгие запросы",
     "tools": "Инструменты",
     "operations": "Обращения к модели",
@@ -93,7 +93,7 @@ def _render(start, end, data, sections, limit):
     lines = [
         f"{start:%d.%m %H:%M} – {end:%d.%m %H:%M} МСК",
         f"Запросов — {count}, ошибок — {data['errors']} ({share}). P95 — {latency}.",
-        f"Токенов — {data['tokens']}. Оценка Flash — ${data['usd']:.6f}.",
+        f"Токенов — {data['tokens']}. Оценка по моделям — ${data['usd']:.6f}.",
         f"Ошибок модели — {data['llm_errors']}, инструментов — {data['tool_errors']}. "
         f"Повторов — {data['retries']}.",
     ]
@@ -139,7 +139,7 @@ def answer(question, now):
             current, baseline = results
             blocks.append(
                 "Первый период относительно второго\n"
-                f"Расход Flash {current['usd'] - baseline['usd']:+.6f} USD, "
+                f"Расход по моделям {current['usd'] - baseline['usd']:+.6f} USD, "
                 f"токены {current['tokens'] - baseline['tokens']:+}, "
                 f"запросы {current['requests'] - baseline['requests']:+}."
             )

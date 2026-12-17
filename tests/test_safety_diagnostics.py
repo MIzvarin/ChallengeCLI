@@ -239,19 +239,20 @@ def test_provider_diagnostics_distinguish_incomplete_truncated_refused_and_empty
         with patch("fitagent.provider.httpx.Client") as factory:
             transport = factory.return_value.__enter__.return_value
             for value, reason in cases:
-                transport.post.return_value = responses_reply(**value)
-                assert (
-                    error(
-                        lambda: service.safety.check(
-                            "response",
-                            "PRIVATE",
-                            snapshot,
-                            service.current_profile(),
-                            draft="PRIVATE",
+                with patch.dict("fitagent.inference.circuits", clear=True):
+                    transport.post.return_value = responses_reply(**value)
+                    assert (
+                        error(
+                            lambda: service.safety.check(
+                                "response",
+                                "PRIVATE",
+                                snapshot,
+                                service.current_profile(),
+                                draft="PRIVATE",
+                            )
                         )
+                        == SAFETY_ERROR
                     )
-                    == SAFETY_ERROR
-                )
                 with store.connect() as db:
                     details = json.loads(
                         db.execute(
@@ -283,18 +284,19 @@ def test_provider_diagnostics_cover_http_network_timeout_and_bad_envelopes():
         with patch("fitagent.provider.httpx.Client") as factory:
             transport = factory.return_value.__enter__.return_value
             for value, expected in cases:
-                transport.post.side_effect = [value]
-                try:
-                    client.generate_safety(
-                        [{"role": "user", "content": '{"required_rule_ids":["system"]}'}],
-                        "request",
-                    )
-                except SafetyValidationError as exc:
-                    assert str(exc) == SAFETY_ERROR
-                    assert exc.diagnostics == expected
-                else:
-                    raise AssertionError("Expected a rejected service response")
-            assert transport.post.call_count == len(cases)
+                with patch.dict("fitagent.inference.circuits", clear=True):
+                    transport.post.side_effect = [value, value]
+                    try:
+                        client.generate_safety(
+                            [{"role": "user", "content": '{"required_rule_ids":["system"]}'}],
+                            "request",
+                        )
+                    except SafetyValidationError as exc:
+                        assert str(exc) == SAFETY_ERROR
+                        assert exc.diagnostics == expected
+                    else:
+                        raise AssertionError("Expected a rejected service response")
+            assert transport.post.call_count == len(cases) + 3
         assert "PRIVATE" not in store.logs()
         client.key = ""
         try:

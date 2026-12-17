@@ -80,9 +80,11 @@ def write_index(path, root, strategy="markdown"):
     )
 
 
-def enable_help(directory, service):
+def enable_help(directory, service, *, use_cache=True):
     root = source_project(directory)
-    help_service = DocumentationHelp(service.store, service.client, service.audit, root=root)
+    help_service = DocumentationHelp(
+        service.store, service.client, service.audit, root=root, use_cache=use_cache
+    )
     write_index(help_service.path, root)
     service.documentation_help = help_service
     return help_service
@@ -778,7 +780,7 @@ def test_direct_help_request_uses_cloud_search_without_chat_history():
 def test_no_answer_and_embedding_failure_have_distinct_messages():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        index = enable_help(directory, service)
+        index = enable_help(directory, service, use_cache=False)
         for unsupported in (
             reply(None, ""),
             reply("Выжмите кнопку X.", "Цитата выдумана"),
@@ -804,7 +806,7 @@ def test_no_answer_and_embedding_failure_have_distinct_messages():
 def test_quote_is_verbatim_in_the_indicated_chunk():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        guide = enable_help(directory, service)
+        guide = enable_help(directory, service, use_cache=False)
         rows, _ = load_markdown_index(guide.path, GO_EMBEDDINGS_URL, DEFAULT_EMBEDDING_MODEL, None)
         by_id = {row["id"]: row for row in rows}
         mock_models(client, route())
@@ -847,7 +849,7 @@ def test_cloud_help_verifies_and_displays_a_numeric_answer():
 def test_quote_line_range_recovers_literal_text_before_semantic_verification():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        enable_help(directory, service)
+        enable_help(directory, service, use_cache=False)
         draft = reply(evidence=f"«{PROFILE_EVIDENCE}»")
         draft["answers"][0][0].update(evidence_first_line=1, evidence_last_line=2)
         calls = mock_models(client, route(), draft)
@@ -963,7 +965,7 @@ def test_unanswered_direct_description_falls_back_to_reranking():
 def test_search_rewrite_falls_back_when_literals_change():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        enable_help(directory, service)
+        enable_help(directory, service, use_cache=False)
         question = "Что делает /memory history для факта №7 без даты?"
         for original, rewrite in (
             (question, "История факта №7 без даты"),
@@ -993,7 +995,7 @@ def test_search_rewrite_falls_back_when_literals_change():
 def test_search_rewrite_cannot_reintroduce_words_from_the_ordinary_part():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        guide = enable_help(directory, service)
+        guide = enable_help(directory, service, use_cache=False)
         help_part, action = "Как открыть профиль? ", "Запомни имя Ирина"
         message = help_part + action
         for rewrite in (
@@ -1067,7 +1069,7 @@ def test_rerank_orders_passages_and_accepts_the_threshold():
 def test_low_rerank_score_skips_generation_but_keeps_answerable_subquestion():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        enable_help(directory, service)
+        enable_help(directory, service, use_cache=False)
         unknown = "Можно ли экспортировать график токенов?"
         calls = mock_models(client, route(query=unknown))
         with mock_retrieval(score=lambda _: RERANK_THRESHOLD - 0.01):
@@ -1112,7 +1114,7 @@ def test_rerank_errors_are_unavailable_not_no_answer():
 def test_compound_help_keeps_other_results_when_reranking_fails():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        enable_help(directory, service)
+        enable_help(directory, service, use_cache=False)
         failed = "Как закрыть программу тренировок?"
         routing = route(query=failed)
         routing["questions"].extend(route()["questions"])
@@ -1130,7 +1132,7 @@ def test_compound_help_keeps_other_results_when_reranking_fails():
             result = service.chat(message)
         assert result.startswith(unavailable)
         assert_cited_answer(result[len(unavailable) + 2 :])
-        assert [item["state"] for item in decisions] == [failed, PUBLIC_QUERY]
+        assert [item["state"] for item in decisions] == [failed, failed, PUBLIC_QUERY]
         assert [group["question"] for group in calls[1][1]["questions"]] == [PUBLIC_QUERY]
 
         calls = mock_models(client, routing)
@@ -1295,9 +1297,22 @@ def test_route_service_failures_are_distinct_from_invalid_decisions_and_keep_dra
                 (httpx.Response(200, json={"status": "incomplete"}), RoutingServiceError.RESPONSE),
                 (malformed_decision, parse_error),
             ):
-                with patch.object(httpx.Client, "send", side_effect=[result]) as send:
+                with (
+                    patch.dict("fitagent.inference.circuits", clear=True),
+                    patch.object(httpx.Client, "send", side_effect=[result, result]) as send,
+                ):
                     message = error(ask)
-                assert message == expected and "PRIVATE" not in message and send.call_count == 1
+                assert (
+                    message == expected
+                    and "PRIVATE" not in message
+                    and send.call_count
+                    == (
+                        2
+                        if expected
+                        in (RoutingServiceError.NETWORK, RoutingServiceError.UNAVAILABLE)
+                        else 1
+                    )
+                )
                 assert "Повторите" in message or "разобрать" in message
                 assert chat.draft_id == "draft" and chat.ready and chat.last_reply == "Три раза?"
                 assert not store.chat_messages() and "PRIVATE" not in str(events)
@@ -1312,7 +1327,7 @@ def test_route_service_failures_are_distinct_from_invalid_decisions_and_keep_dra
 def test_cloud_router_accepts_only_consistent_single_intent_spans():
     with TemporaryDirectory() as directory:
         _, client, service = fixture(directory)
-        guide = enable_help(directory, service)
+        guide = enable_help(directory, service, use_cache=False)
         message = "Подбери упражнения для дома"
         ordinary = [{"kind": "ordinary", "text": message}]
         for parts in (

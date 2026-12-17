@@ -542,7 +542,8 @@ def test_cli_asks_cloud_help_with_default_markdown_index():
             side_effect=ValueError("Внутренние данные запроса"),
         ) as failed:
             with unittest.TestCase().assertRaises(SystemExit) as failure:
-                main(["rag-ask", question])
+                # A new query must miss the successful embedding cached above.
+                main(["rag-ask", "Как открыть журнал?"])
         assert failure.exception.code == 1
         assert errors.getvalue().strip() == UNAVAILABLE
         failed.assert_called_once()

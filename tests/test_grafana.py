@@ -30,6 +30,12 @@ def test_provisioned_panels():
         for target in panel["targets"]:
             assert target["datasource"] == panel["datasource"]
             sql = target["rawSql"]
+            if panel["id"] == 19:
+                assert "FROM daily_spending" in sql and "Europe/Moscow" in sql
+                continue
+            if panel["id"] == 20:
+                assert "FROM monitoring.events" in sql and "interval '15 minutes'" in sql
+                continue
             assert "FROM monitoring.events" in sql and "$__timeFilter(occurred_at)" in sql
             assert "interval '240 hours'" in sql
             queries.append(sql)

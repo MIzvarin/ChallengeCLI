@@ -23,7 +23,7 @@ def test_model_usage_survives_invalid_text_and_errors_have_safe_codes():
         patch.object(monitoring, "record") as events,
         patch("httpx.Client.post", side_effect=responses),
     ):
-        for _ in range(3):
+        for _ in range(2):
             with unittest.TestCase().assertRaises(ValueError):
                 client.generate([], None, "answer")
         assert client.generate([], None, "answer") == "Ответ"
@@ -33,6 +33,7 @@ def test_model_usage_survives_invalid_text_and_errors_have_safe_codes():
         "timeout",
         None,
     ]
+    assert [event.kwargs["retry"] for event in events.call_args_list] == [False, False, True, False]
     assert events.call_args_list[0] == call(
         "llm",
         "answer",

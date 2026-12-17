@@ -2,7 +2,7 @@
   "title": "FitAgent · Работа сервиса",
   "uid": "fitagent",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": false,
   "timezone": "browser",
   "refresh": "1m",
@@ -177,7 +177,7 @@
       "id": 4,
       "type": "stat",
       "title": "Расходы, USD",
-      "description": "Сумма цен провайдера и оценок по тарифу DeepSeek Flash. Запросы без цены исключены. Ниже приведена разбивка.",
+      "description": "Сумма цен провайдера и оценок по тарифу моделей. Запросы без цены исключены. Ниже приведена разбивка.",
       "gridPos": {
         "x": 9,
         "y": 0,
@@ -229,8 +229,8 @@
     {
       "id": 14,
       "type": "stat",
-      "title": "Эквивалент Flash, USD",
-      "description": "Оценка запросов DeepSeek Flash с известным расходом токенов, включая покрытые подпиской. К сумме расходов не прибавляется.",
+      "title": "По тарифам моделей, USD",
+      "description": "Оценка вызовов моделей с известным расходом токенов, включая покрытые подпиской. К сумме расходов не прибавляется.",
       "gridPos": {
         "x": 13,
         "y": 0,
@@ -439,7 +439,7 @@
       "id": 8,
       "type": "table",
       "title": "Стоимость по источникам, USD",
-      "description": "Если провайдер не вернул цену, применяется тариф DeepSeek Flash. Вызовы без данных о стоимости отображаются отдельно.",
+      "description": "Если провайдер не вернул цену, применяется тариф моделей. Вызовы без данных о стоимости отображаются отдельно.",
       "gridPos": {
         "x": 12,
         "y": 4,
@@ -482,7 +482,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT CASE cost_source WHEN 'provider' THEN 'Провайдер' WHEN 'estimate' THEN 'Оценка DeepSeek Flash' ELSE 'Нет цены' END AS \"Источник\", count(*) AS \"Вызовы\", round(sum(cost_usd),9) AS \"Сумма, USD\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'\nGROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT CASE cost_source WHEN 'provider' THEN 'Провайдер' WHEN 'estimate' THEN 'Оценка моделей' ELSE 'Нет цены' END AS \"Источник\", count(*) AS \"Вызовы\", round(sum(cost_usd),9) AS \"Сумма, USD\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND kind = 'llm'\nGROUP BY 1 ORDER BY 1"
         }
       ]
     },
@@ -717,6 +717,222 @@
           "rawQuery": true,
           "format": "table",
           "rawSql": "SELECT CASE kind WHEN 'agent' THEN 'Агент' WHEN 'llm' THEN 'LLM' ELSE 'Инструмент' END AS \"Уровень\", name AS \"Операция\", coalesce(error, 'Успех') AS \"Результат\", count(error) AS \"Ошибки\", count(*) FILTER (WHERE retry) AS \"Повторы\"\nFROM monitoring.events\nWHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'\nAND (error IS NOT NULL OR retry)\nGROUP BY 1,2,3 ORDER BY 4 DESC,5 DESC,1,2,3"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Стоимость по моделям и операциям",
+      "description": "По тарифам с учётом чтения из кеша провайдера.",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT model AS \"Модель\", name AS \"Операция\", count(*) AS \"Вызовы\", round(sum(flash_usd),7) AS \"USD\", count(*) FILTER (WHERE flash_usd IS NULL) AS \"Без цены\" FROM monitoring.events WHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'  AND kind='llm' GROUP BY 1,2 ORDER BY 4 DESC NULLS LAST"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "На одно сообщение",
+      "description": "Включает локальные команды. Стоимость по известным оценкам.",
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH calls AS (SELECT request_id, count(*) AS n, sum(flash_usd) AS cost FROM monitoring.events WHERE kind='llm' AND request_id IS NOT NULL GROUP BY request_id)\nSELECT count(*) AS \"Сообщения\", round(avg(coalesce(n,0)),2) AS \"Вызовы\", round(avg(coalesce(cost,0)),7) AS \"USD\", count(*) FILTER (WHERE n>0 AND cost IS NULL) AS \"Без цены\" FROM (SELECT request_id FROM monitoring.events WHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'  AND kind='agent') a LEFT JOIN calls USING(request_id)"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Кеш операций",
+      "description": "Оценка экономии по стоимости сохранённого результата.",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT model AS \"Операция\", count(*) AS \"Проверки\", round(100.0*count(*) FILTER(WHERE name='hit')/count(*),1) AS \"Попадания, проценты\", sum(saved_usd) AS \"Экономия, USD\" FROM monitoring.events WHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'  AND kind='cache' GROUP BY 1"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "Очередь и отказы",
+      "description": "Очередь каждого процесса, отказы и переключения модели.",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT kind AS \"Тип\", name AS \"Событие\", count(*) AS \"Число\", max(value) AS \"Макс. очередь\", round((percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER(WHERE name='wait'))::numeric) AS \"P95 ожидания, мс\" FROM monitoring.events WHERE $__timeFilter(occurred_at) AND occurred_at >= now() - interval '240 hours'  AND (kind IN ('queue','fallback') OR (kind='quota' AND name IN ('budget','user'))) GROUP BY 1,2"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "Дневной бюджет",
+      "description": "Сегодня с 00:00 МСК, включая зарезервированные суммы.",
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(sum(usd),0) AS \"Занято, USD\", greatest(0,5-coalesce(sum(usd),0)) AS \"Осталось, USD\" FROM daily_spending WHERE day=(now() AT TIME ZONE 'Europe/Moscow')::date"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "table",
+      "title": "Квота OpenCode Go",
+      "description": "Пять часов, неделя и месяц. Обновляется каждые пять минут.",
+      "gridPos": {
+        "x": 12,
+        "y": 43,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "fitagent-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "fitagent-postgres"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT DISTINCT ON (name) name AS \"Период\", value AS \"Использовано, проценты\", occurred_at AS \"Обновлено\" FROM monitoring.events WHERE kind='quota' AND name IN ('rolling','weekly','monthly') AND occurred_at>now()-interval '15 minutes' ORDER BY name,occurred_at DESC"
         }
       ]
     }

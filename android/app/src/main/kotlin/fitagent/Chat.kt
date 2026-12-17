@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -173,11 +174,17 @@ internal fun Chat(session: Session, state: Snapshot, logs: Boolean, submit: (Str
                 items(suggestions) { (label, command) ->
                     SuggestionChip(
                         onClick = { submit(command) }, label = { Text(label, color = Pine) },
-                        enabled = !session.busy, shape = CircleShape,
+                        enabled = session.canSend(command), shape = CircleShape,
                         colors = SuggestionChipDefaults.suggestionChipColors(containerColor = Soft)
                     )
                 }
             }
+        }
+        if (!session.busy && session.failedMessage == session.draft.trim() && !session.canSend(session.draft)) {
+            Text(
+                "Повтор станет доступен после паузы. Сообщение не отправится автоматически.",
+                Modifier.padding(horizontal = 16.dp), color = Muted, style = MaterialTheme.typography.bodySmall
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(12.dp, 6.dp, 12.dp, 10.dp),
@@ -192,8 +199,11 @@ internal fun Chat(session: Session, state: Snapshot, logs: Boolean, submit: (Str
             )
             FilledIconButton(
                 { submit(session.draft) }, Modifier.size(50.dp),
-                enabled = session.draft.isNotBlank() && !session.busy
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Отправить") }
+                enabled = session.canSend(session.draft)
+            ) {
+                if (session.failedMessage == session.draft.trim()) Icon(Icons.Default.Refresh, "Повторить отправку")
+                else Icon(Icons.AutoMirrored.Filled.Send, "Отправить")
+            }
         }
     }
 }

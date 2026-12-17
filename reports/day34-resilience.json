@@ -1,0 +1,1541 @@
+{
+  "date": "2026-12-17",
+  "baseline": "d6efe3b",
+  "sequential_cloud": {
+    "before_archived": [
+      {
+        "ok": true,
+        "seconds": 30.469,
+        "events": [
+          {
+            "name": "help_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.182,
+            "cost": "0.00029775",
+            "input_tokens": 1925,
+            "output_tokens": 15,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.278,
+            "cost": "0.0004647",
+            "input_tokens": 2922,
+            "output_tokens": 44,
+            "cached_tokens": 0
+          },
+          {
+            "name": "assistant_tool",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.467,
+            "cost": "0.000080136",
+            "input_tokens": 820,
+            "output_tokens": 54,
+            "cached_tokens": 512
+          },
+          {
+            "name": "nutrition_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.7,
+            "cost": "0.00009987",
+            "input_tokens": 1153,
+            "output_tokens": 35,
+            "cached_tokens": 640
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.368,
+            "cost": "0.00042045",
+            "input_tokens": 2335,
+            "output_tokens": 117,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 7.969,
+            "cost": "0.000555",
+            "input_tokens": 1476,
+            "output_tokens": 556,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 5.451,
+            "cost": "0.0004407",
+            "input_tokens": 2510,
+            "output_tokens": 107,
+            "cached_tokens": 0
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 27.56,
+        "events": [
+          {
+            "name": "help_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 1.683,
+            "cost": "0.00029835",
+            "input_tokens": 1929,
+            "output_tokens": 15,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.104,
+            "cost": "0.0004845",
+            "input_tokens": 2926,
+            "output_tokens": 76,
+            "cached_tokens": 0
+          },
+          {
+            "name": "assistant_tool",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 1.838,
+            "cost": "0.0001374",
+            "input_tokens": 828,
+            "output_tokens": 22,
+            "cached_tokens": 0
+          },
+          {
+            "name": "nutrition_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 1.518,
+            "cost": "0.00019515",
+            "input_tokens": 1161,
+            "output_tokens": 35,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.952,
+            "cost": "0.00042465",
+            "input_tokens": 2343,
+            "output_tokens": 122,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 13.677,
+            "cost": "0.00065415",
+            "input_tokens": 1493,
+            "output_tokens": 717,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.75,
+            "cost": "0.000186042",
+            "input_tokens": 2467,
+            "output_tokens": 101,
+            "cached_tokens": 1664
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 31.354,
+        "events": [
+          {
+            "name": "help_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.496,
+            "cost": "0.0002985",
+            "input_tokens": 1926,
+            "output_tokens": 16,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.744,
+            "cost": "0.00048345",
+            "input_tokens": 2923,
+            "output_tokens": 75,
+            "cached_tokens": 0
+          },
+          {
+            "name": "assistant_tool",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.83,
+            "cost": "0.00013965",
+            "input_tokens": 823,
+            "output_tokens": 27,
+            "cached_tokens": 0
+          },
+          {
+            "name": "nutrition_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.07,
+            "cost": "0.0001944",
+            "input_tokens": 1156,
+            "output_tokens": 35,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.808,
+            "cost": "0.000147492",
+            "input_tokens": 2338,
+            "output_tokens": 69,
+            "cached_tokens": 1664
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 9.303,
+            "cost": "0.00059055",
+            "input_tokens": 1433,
+            "output_tokens": 626,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.014,
+            "cost": "0.000243342",
+            "input_tokens": 2729,
+            "output_tokens": 131,
+            "cached_tokens": 1664
+          }
+        ]
+      }
+    ],
+    "after": [
+      {
+        "ok": true,
+        "seconds": 26.653,
+        "events": [
+          {
+            "name": "unified_route",
+            "model": "gpt-6-luna",
+            "error": null,
+            "seconds": 2.21,
+            "cost": "0.0002623",
+            "input_tokens": 2398,
+            "output_tokens": 45,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.071,
+            "cost": "0.0004809",
+            "input_tokens": 2922,
+            "output_tokens": 71,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.676,
+            "cost": "0.0004332",
+            "input_tokens": 2336,
+            "output_tokens": 138,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 15.283,
+            "cost": "0.00089895",
+            "input_tokens": 1497,
+            "output_tokens": 1124,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.31,
+            "cost": "0.000198492",
+            "input_tokens": 2550,
+            "output_tokens": 101,
+            "cached_tokens": 1664
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 31.028,
+        "events": [
+          {
+            "name": "unified_route",
+            "model": "gpt-6-luna",
+            "error": null,
+            "seconds": 3.348,
+            "cost": "0.00004123",
+            "input_tokens": 2399,
+            "output_tokens": 28,
+            "cached_tokens": 2363
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 5.807,
+            "cost": "0.0004695",
+            "input_tokens": 2926,
+            "output_tokens": 51,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.406,
+            "cost": "0.00040425",
+            "input_tokens": 2339,
+            "output_tokens": 89,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 12.484,
+            "cost": "0.0006063",
+            "input_tokens": 1458,
+            "output_tokens": 646,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.891,
+            "cost": "0.000486",
+            "input_tokens": 2744,
+            "output_tokens": 124,
+            "cached_tokens": 0
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 17.856,
+        "events": [
+          {
+            "name": "unified_route",
+            "model": "gpt-6-luna",
+            "error": null,
+            "seconds": 4.052,
+            "cost": "0.00003826",
+            "input_tokens": 2399,
+            "output_tokens": 28,
+            "cached_tokens": 2396
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.422,
+            "cost": "0.00009513",
+            "input_tokens": 2923,
+            "output_tokens": 55,
+            "cached_tokens": 2560
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.86,
+            "cost": "0.000157242",
+            "input_tokens": 2339,
+            "output_tokens": 85,
+            "cached_tokens": 1664
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.822,
+            "cost": "0.00045675",
+            "input_tokens": 1449,
+            "output_tokens": 399,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.611,
+            "cost": "0.000249858",
+            "input_tokens": 2683,
+            "output_tokens": 122,
+            "cached_tokens": 1536
+          }
+        ]
+      }
+    ]
+  },
+  "queue_simulation": {
+    "before": [
+      {
+        "users": 1,
+        "processing_seconds": 25.28,
+        "queue_timeout": 0,
+        "peak": 1,
+        "success": 1,
+        "rejected": [],
+        "p50_ms": 25287,
+        "p95_ms": 25287
+      },
+      {
+        "users": 3,
+        "processing_seconds": 25.28,
+        "queue_timeout": 0,
+        "peak": 3,
+        "success": 3,
+        "rejected": [],
+        "p50_ms": 25282,
+        "p95_ms": 25286
+      },
+      {
+        "users": 10,
+        "processing_seconds": 25.28,
+        "queue_timeout": 0,
+        "peak": 3,
+        "success": 3,
+        "rejected": [
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503
+        ],
+        "p50_ms": 0,
+        "p95_ms": 25289
+      },
+      {
+        "users": 30,
+        "processing_seconds": 25.28,
+        "queue_timeout": 0,
+        "peak": 3,
+        "success": 3,
+        "rejected": [
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503
+        ],
+        "p50_ms": 0,
+        "p95_ms": 25281
+      }
+    ],
+    "after": [
+      {
+        "users": 1,
+        "processing_seconds": 25.28,
+        "queue_timeout": 0,
+        "peak": 1,
+        "success": 1,
+        "rejected": [],
+        "p50_ms": 25283,
+        "p95_ms": 25283
+      },
+      {
+        "users": 3,
+        "processing_seconds": 25.28,
+        "queue_timeout": 0,
+        "peak": 3,
+        "success": 3,
+        "rejected": [],
+        "p50_ms": 25285,
+        "p95_ms": 25286
+      },
+      {
+        "users": 10,
+        "processing_seconds": 25.28,
+        "queue_timeout": 1,
+        "peak": 3,
+        "success": 9,
+        "rejected": [
+          503
+        ],
+        "p50_ms": 50566,
+        "p95_ms": 75851
+      },
+      {
+        "users": 30,
+        "processing_seconds": 25.28,
+        "queue_timeout": 14,
+        "peak": 3,
+        "success": 9,
+        "rejected": [
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503
+        ],
+        "p50_ms": 60004,
+        "p95_ms": 75854
+      }
+    ]
+  },
+  "api": {
+    "before": [
+      {
+        "mode": "offline",
+        "n": 1,
+        "attempts": [],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.011,
+            "length": 63,
+            "role": null,
+            "text": "Сетевые запросы отключены. Для ответа включите доступ к облаку."
+          }
+        ]
+      },
+      {
+        "mode": "refused",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 7.815,
+            "length": 76,
+            "role": null,
+            "text": "Не удалось связаться с сервисом помощника. Повторите сообщение через минуту."
+          }
+        ]
+      },
+      {
+        "mode": "503",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.02,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "400",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.012,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "429",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.012,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "empty",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.011,
+            "length": 65,
+            "role": null,
+            "text": "Сервис помощника прислал некорректный ответ. Повторите сообщение."
+          }
+        ]
+      },
+      {
+        "mode": "bad",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.011,
+            "length": 65,
+            "role": null,
+            "text": "Сервис помощника прислал некорректный ответ. Повторите сообщение."
+          }
+        ]
+      },
+      {
+        "mode": "503",
+        "n": 30,
+        "attempts": [
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 503,
+            "seconds": 0.05,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 422,
+            "seconds": 0.089,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.05,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.048,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.053,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.058,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.053,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.047,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 422,
+            "seconds": 0.088,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.055,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.057,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.057,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.058,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.045,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.056,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.05,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.057,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.046,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.058,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.056,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.053,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.052,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.058,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.056,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.052,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.057,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.055,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.057,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 503,
+            "seconds": 0.057,
+            "length": 57,
+            "role": null,
+            "text": "Запрос уже обрабатывается. Подождите и повторите попытку."
+          },
+          {
+            "status": 422,
+            "seconds": 0.089,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "cloud",
+        "n": 3,
+        "attempts": [
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 200,
+            "seconds": 15.883,
+            "length": 255,
+            "role": "assistant",
+            "text": ""
+          },
+          {
+            "status": 200,
+            "seconds": 38.285,
+            "length": 1329,
+            "role": "assistant",
+            "text": ""
+          },
+          {
+            "status": 200,
+            "seconds": 33.387,
+            "length": 1017,
+            "role": "assistant",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "mode": "hang",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 180.059,
+            "length": 76,
+            "role": null,
+            "text": "Не удалось связаться с сервисом помощника. Повторите сообщение через минуту."
+          }
+        ]
+      }
+    ],
+    "after": [
+      {
+        "mode": "offline",
+        "n": 1,
+        "attempts": [],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.016,
+            "length": 63,
+            "role": null,
+            "text": "Сетевые запросы отключены. Для ответа включите доступ к облаку."
+          }
+        ]
+      },
+      {
+        "mode": "command",
+        "n": 1,
+        "attempts": [],
+        "replies": [
+          {
+            "status": 200,
+            "seconds": 0.013,
+            "length": 930,
+            "role": "assistant",
+            "text": "**Команды FitAgent**\n\n- /profile — посмотреть профиль. Для изменения опишите новые данные в чате.\n- /progress — последние 30 измерений веса.\n- /plan [условия] — программа питания. "
+          }
+        ]
+      },
+      {
+        "mode": "refused",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 16.214,
+            "length": 76,
+            "role": null,
+            "text": "Не удалось связаться с сервисом помощника. Повторите сообщение через минуту."
+          }
+        ]
+      },
+      {
+        "mode": "503",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.538,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "400",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.022,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "429",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.529,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "empty",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.02,
+            "length": 65,
+            "role": null,
+            "text": "Сервис помощника прислал некорректный ответ. Повторите сообщение."
+          }
+        ]
+      },
+      {
+        "mode": "bad",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.035,
+            "length": 65,
+            "role": null,
+            "text": "Сервис помощника прислал некорректный ответ. Повторите сообщение."
+          }
+        ]
+      },
+      {
+        "mode": "503",
+        "n": 30,
+        "attempts": [
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 2.844,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 1.168,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.046,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 422,
+            "seconds": 3.398,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.039,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 503,
+            "seconds": 0.045,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 422,
+            "seconds": 4.504,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 0.593,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 3.954,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 3.957,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.042,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 422,
+            "seconds": 1.168,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 2.838,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.044,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 422,
+            "seconds": 3.39,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.041,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 422,
+            "seconds": 2.293,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 503,
+            "seconds": 0.043,
+            "length": 49,
+            "role": null,
+            "text": "Очередь заполнена. Повторите запрос через минуту."
+          },
+          {
+            "status": 422,
+            "seconds": 1.733,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 4.502,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 1.166,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 2.843,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 2.291,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 1.732,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 0.59,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 3.388,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 2.296,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 3.961,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 0.592,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "status": 422,
+            "seconds": 1.734,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          }
+        ]
+      },
+      {
+        "mode": "cloud",
+        "n": 3,
+        "attempts": [
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 200,
+            "seconds": 29.897,
+            "length": 267,
+            "role": "assistant",
+            "text": ""
+          },
+          {
+            "status": 200,
+            "seconds": 31.924,
+            "length": 1082,
+            "role": "assistant",
+            "text": ""
+          },
+          {
+            "status": 200,
+            "seconds": 29.618,
+            "length": 860,
+            "role": "assistant",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "mode": "hang",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 60.584,
+            "length": 76,
+            "role": null,
+            "text": "Не удалось связаться с сервисом помощника. Повторите сообщение через минуту."
+          }
+        ]
+      }
+    ],
+    "injected_luna_503_real_fallback": [
+      {
+        "mode": "cloud",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 200,
+            "seconds": 29.198,
+            "length": 260,
+            "role": "assistant",
+            "text": ""
+          }
+        ]
+      }
+    ],
+    "stage_isolation": [
+      {
+        "mode": "memory",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.572,
+            "length": 257,
+            "role": null,
+            "text": "Не удалось проверить обновление памяти.\nПричина: не удалось получить корректные сведения для сохранения. Это ошибка обработки, а не отказ из-за опасности вопроса.\nФакты не изменены. Повторите вопрос; если ошибка повторяется, проверьте подключение к сервису."
+          }
+        ]
+      },
+      {
+        "mode": "safety_request",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.55,
+            "length": 275,
+            "role": null,
+            "text": "Сейчас не могу завершить проверку безопасности.\nПричина: не удалось получить корректный результат от сервиса проверки. Это сбой проверки, а не вывод об опасности вашего вопроса.\nНепроверенный ответ не показан, данные не изменены. Попробуйте ещё раз или задайте другой вопрос."
+          }
+        ]
+      },
+      {
+        "mode": "answer",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.547,
+            "length": 61,
+            "role": null,
+            "text": "Сервис помощника временно недоступен. Повторите запрос позже."
+          }
+        ]
+      },
+      {
+        "mode": "empty_answer",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.04,
+            "length": 54,
+            "role": null,
+            "text": "Не удалось обработать запрос. Повторите попытку позже."
+          }
+        ]
+      },
+      {
+        "mode": "safety_response",
+        "n": 1,
+        "attempts": [
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "status": 422,
+            "seconds": 0.554,
+            "length": 275,
+            "role": null,
+            "text": "Сейчас не могу завершить проверку безопасности.\nПричина: не удалось получить корректный результат от сервиса проверки. Это сбой проверки, а не вывод об опасности вашего вопроса.\nНепроверенный ответ не показан, данные не изменены. Попробуйте ещё раз или задайте другой вопрос."
+          }
+        ]
+      }
+    ],
+    "retry_same_localId_mock_receipt": [
+      {
+        "mode": "503",
+        "n": 1,
+        "attempts": [
+          "gpt-6-luna",
+          "deepseek-v4.1-flash"
+        ],
+        "replies": [
+          {
+            "final": null,
+            "status": 422,
+            "seconds": 0.554,
+            "length": 62,
+            "role": null,
+            "text": "Сервис помощника сейчас недоступен. Повторите сообщение позже."
+          },
+          {
+            "final": "1",
+            "status": 409,
+            "seconds": 0.004,
+            "length": 89,
+            "role": null,
+            "text": "Не удалось подтвердить результат. Обновите чат и проверьте его перед повторной отправкой."
+          }
+        ]
+      }
+    ]
+  }
+}

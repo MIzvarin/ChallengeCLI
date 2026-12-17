@@ -219,10 +219,11 @@ def test_structured_client_rejects_refusal_incomplete_empty_wrong_protocol_and_r
         with patch("fitagent.provider.httpx.Client") as factory:
             transport = factory.return_value.__enter__.return_value
             for variant in variants:
-                transport.post.return_value = responses_reply(**variant)
-                assert "TEST_SECRET" not in error(
-                    lambda: client.generate_structured([], EXTRACTION_SCHEMA)
-                )
+                with patch.dict("fitagent.inference.circuits", clear=True):
+                    transport.post.return_value = responses_reply(**variant)
+                    assert "TEST_SECRET" not in error(
+                        lambda: client.generate_structured([], EXTRACTION_SCHEMA)
+                    )
             transport.post.return_value = httpx.Response(400, text="TEST_SECRET unsupported schema")
             assert "TEST_SECRET" not in error(
                 lambda: client.generate_structured([], EXTRACTION_SCHEMA)

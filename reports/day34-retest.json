@@ -1,0 +1,910 @@
+{
+  "queue": [
+    {
+      "users": 1,
+      "processing_seconds": 25.28,
+      "queue_timeout": 0,
+      "peak": 1,
+      "success": 1,
+      "rejected": [],
+      "p50_ms": 25287,
+      "p95_ms": 25287
+    },
+    {
+      "users": 3,
+      "processing_seconds": 25.28,
+      "queue_timeout": 0,
+      "peak": 3,
+      "success": 3,
+      "rejected": [],
+      "p50_ms": 25281,
+      "p95_ms": 25284
+    },
+    {
+      "users": 10,
+      "processing_seconds": 25.28,
+      "queue_timeout": 0,
+      "peak": 5,
+      "success": 10,
+      "rejected": [],
+      "p50_ms": 25290,
+      "p95_ms": 50565
+    },
+    {
+      "users": 30,
+      "processing_seconds": 25.28,
+      "queue_timeout": 0,
+      "peak": 5,
+      "success": 15,
+      "rejected": [
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503,
+        503
+      ],
+      "p50_ms": 0,
+      "p95_ms": 75855
+    }
+  ],
+  "cloud": [
+    {
+      "ok": true,
+      "seconds": 31.67,
+      "events": [
+        {
+          "name": "unified_route",
+          "model": "gpt-6-luna",
+          "error": null,
+          "seconds": 3.01,
+          "cost": "0.00004675",
+          "input_tokens": 2398,
+          "output_tokens": 45,
+          "cached_tokens": 2395
+        },
+        {
+          "name": "memory_extraction",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 2.835,
+          "cost": "0.0004731",
+          "input_tokens": 2922,
+          "output_tokens": 58,
+          "cached_tokens": 0
+        },
+        {
+          "name": "safety_request",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 3.936,
+          "cost": "0.0004386",
+          "input_tokens": 2336,
+          "output_tokens": 147,
+          "cached_tokens": 0
+        },
+        {
+          "name": "answer",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 17.427,
+          "cost": "0.0008817",
+          "input_tokens": 1482,
+          "output_tokens": 1099,
+          "cached_tokens": 0
+        },
+        {
+          "name": "safety_response",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 4.364,
+          "cost": "0.000204492",
+          "input_tokens": 2502,
+          "output_tokens": 123,
+          "cached_tokens": 1664
+        }
+      ]
+    },
+    {
+      "ok": true,
+      "seconds": 22.983,
+      "events": [
+        {
+          "name": "unified_route",
+          "model": "gpt-6-luna",
+          "error": null,
+          "seconds": 2.488,
+          "cost": "0.00004726",
+          "input_tokens": 2399,
+          "output_tokens": 46,
+          "cached_tokens": 2396
+        },
+        {
+          "name": "memory_extraction",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 2.385,
+          "cost": "0.0004773",
+          "input_tokens": 2926,
+          "output_tokens": 64,
+          "cached_tokens": 0
+        },
+        {
+          "name": "safety_request",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 3.993,
+          "cost": "0.00041325",
+          "input_tokens": 2339,
+          "output_tokens": 104,
+          "cached_tokens": 0
+        },
+        {
+          "name": "answer",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 10.459,
+          "cost": "0.0005439",
+          "input_tokens": 1470,
+          "output_tokens": 539,
+          "cached_tokens": 0
+        },
+        {
+          "name": "safety_response",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 3.608,
+          "cost": "0.000239292",
+          "input_tokens": 2654,
+          "output_tokens": 143,
+          "cached_tokens": 1664
+        }
+      ]
+    },
+    {
+      "ok": true,
+      "seconds": 15.666,
+      "events": [
+        {
+          "name": "unified_route",
+          "model": "gpt-6-luna",
+          "error": null,
+          "seconds": 2.212,
+          "cost": "0.00004726",
+          "input_tokens": 2399,
+          "output_tokens": 46,
+          "cached_tokens": 2396
+        },
+        {
+          "name": "memory_extraction",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 2.111,
+          "cost": "0.00010053",
+          "input_tokens": 2923,
+          "output_tokens": 64,
+          "cached_tokens": 2560
+        },
+        {
+          "name": "safety_request",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 3.175,
+          "cost": "0.000166392",
+          "input_tokens": 2336,
+          "output_tokens": 101,
+          "cached_tokens": 1664
+        },
+        {
+          "name": "answer",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 5.444,
+          "cost": "0.000241488",
+          "input_tokens": 1460,
+          "output_tokens": 257,
+          "cached_tokens": 896
+        },
+        {
+          "name": "safety_response",
+          "model": "deepseek-v4.1-flash",
+          "error": null,
+          "seconds": 2.651,
+          "cost": "0.000187242",
+          "input_tokens": 2555,
+          "output_tokens": 81,
+          "cached_tokens": 1664
+        }
+      ]
+    }
+  ],
+  "parallel": [
+    {
+      "mode": "cloud",
+      "n": 3,
+      "attempts": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 30.433,
+          "length": 385,
+          "role": "assistant",
+          "text": ""
+        },
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 27.545,
+          "length": 930,
+          "role": "assistant",
+          "text": ""
+        },
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 22.687,
+          "length": 786,
+          "role": "assistant",
+          "text": ""
+        }
+      ]
+    }
+  ],
+  "five": [
+    {
+      "mode": "cloud",
+      "n": 5,
+      "attempts": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 29.821,
+          "length": 900,
+          "role": "assistant",
+          "text": ""
+        },
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 29.765,
+          "length": 686,
+          "role": "assistant",
+          "text": ""
+        },
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 23.97,
+          "length": 478,
+          "role": "assistant",
+          "text": ""
+        },
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 31.853,
+          "length": 402,
+          "role": "assistant",
+          "text": ""
+        },
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 31.399,
+          "length": 1048,
+          "role": "assistant",
+          "text": ""
+        }
+      ]
+    }
+  ],
+  "burst": [
+    {
+      "mode": "503",
+      "n": 30,
+      "attempts": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.058,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.636,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.692,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.689,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.627,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.686,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.055,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.627,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.064,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.626,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.625,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.71,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.689,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.692,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.711,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.709,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.71,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.053,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.71,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.058,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.061,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.061,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.065,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.054,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.062,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.067,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.067,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.062,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.069,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        },
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.062,
+          "length": 49,
+          "role": null,
+          "text": "Очередь заполнена. Повторите запрос через минуту."
+        }
+      ]
+    },
+    {
+      "mode": "503",
+      "n": 1,
+      "attempts": [],
+      "replies": [
+        {
+          "retry_after": "30",
+          "status": 503,
+          "seconds": 0.012,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 30 с."
+        }
+      ]
+    }
+  ],
+  "hang": [
+    {
+      "mode": "hang",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 504,
+          "seconds": 60.544,
+          "length": 109,
+          "role": null,
+          "text": "Помощник не успел ответить. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    }
+  ],
+  "fail": [
+    {
+      "mode": "offline",
+      "n": 1,
+      "attempts": [],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.03,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "command",
+      "n": 1,
+      "attempts": [],
+      "replies": [
+        {
+          "retry_after": null,
+          "status": 200,
+          "seconds": 0.027,
+          "length": 930,
+          "role": "assistant",
+          "text": "**Команды FitAgent**\n\n- /profile — посмотреть профиль. Для изменения опишите новые данные в чате.\n- /progress — последние 30 измерений веса.\n- /plan [условия] — программа питания. "
+        }
+      ]
+    },
+    {
+      "mode": "refused",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 16.129,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "503",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.526,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "400",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.017,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "429",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.525,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "empty",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.016,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "bad",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna"
+      ],
+      "replies": [
+        {
+          "retry_after": "60",
+          "status": 503,
+          "seconds": 0.041,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    }
+  ],
+  "stages": [
+    {
+      "mode": "memory",
+      "n": 1,
+      "attempts": [
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "status": 503,
+          "seconds": 0.557,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "safety_request",
+      "n": 1,
+      "attempts": [
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "status": 503,
+          "seconds": 0.568,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "answer",
+      "n": 1,
+      "attempts": [
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "status": 503,
+          "seconds": 0.573,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "empty_answer",
+      "n": 1,
+      "attempts": [
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "status": 503,
+          "seconds": 0.064,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    },
+    {
+      "mode": "safety_response",
+      "n": 1,
+      "attempts": [
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "status": 503,
+          "seconds": 0.57,
+          "length": 119,
+          "role": null,
+          "text": "Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с."
+        }
+      ]
+    }
+  ],
+  "recovery": [
+    {
+      "mode": "cloud",
+      "n": 1,
+      "attempts": [
+        "gpt-6-luna",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash"
+      ],
+      "replies": [
+        {
+          "status": 200,
+          "seconds": 25.238,
+          "length": 495,
+          "role": "assistant",
+          "text": ""
+        }
+      ]
+    }
+  ],
+  "localId_pglite_sequential": [
+    "503 Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с.",
+    "receipts after failure 0",
+    "200 ok",
+    "200 ok",
+    "replay did not call provider 5",
+    "504 Помощник не успел ответить. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с.",
+    "receipts after failure 0",
+    "200 ok",
+    "200 ok",
+    "replay did not call provider 5",
+    "503 Сервис помощника временно недоступен. Обновите чат и проверьте результат. Если ответа нет, повторите запрос через 60 с.",
+    "409 Не удалось подтвердить результат. Обновите чат и проверьте его перед повторной отправкой.",
+    "partial change protected"
+  ]
+}

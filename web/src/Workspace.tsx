@@ -16,7 +16,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import type { Snapshot, Session } from './api'
+import { RetryableError, type Snapshot, type Session } from './api'
 import { Brand } from './Auth'
 import { Profile, Progress, RichText, Stats } from './Panels'
 
@@ -53,8 +53,8 @@ function Wait() {
     return () => clearInterval(timer)
   }, [])
   return (
-    <div className="wait">
-      <RefreshCw size={16} /> FitAgent готовит ответ · {elapsed} с
+    <div className="wait" role="status">
+      <RefreshCw size={16} /> Ждём ответ FitAgent · {elapsed} с
     </div>
   )
 }
@@ -63,6 +63,7 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
   const [data, setData] = useState<Snapshot>()
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState('')
+  const [failed, setFailed] = useState<{ text: string; wait: number }>()
   const [error, setError] = useState('')
   const [syncError, setSyncError] = useState('')
   const [page, setPage] = useState<Page>(chat)
@@ -75,16 +76,26 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
   const feed = useRef<HTMLDivElement>(null)
   const version = useRef(0)
   const reading = useRef(false)
+  const posting = useRef(false)
   const scrolledUp = useRef(false)
   const menuToggle = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
 
-  async function update(silent = false) {
+  useEffect(() => {
+    if (!failed?.wait) return
+    const timer = setTimeout(() => setFailed({ ...failed, wait: 0 }), failed.wait * 1000)
+    return () => clearTimeout(timer)
+  }, [failed])
+
+  const waiting = (text: string) => Boolean(failed?.wait && failed.text === text.trim())
+  const retry = failed?.text === draft.trim()
+
+  async function update(silent = false, open = !silent) {
     if (sending || reading.current || leaving) return
     reading.current = true
     const id = version.current
     try {
-      const current = await session.load()
+      const current = await session.load(undefined, open)
       if (id === version.current) {
         setData(current)
         setSyncError('')
@@ -106,8 +117,8 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
 
   useEffect(() => {
     if (busy) return
-    const sync = () => {
-      if (!document.hidden) void update(true)
+    const sync = (event?: Event) => {
+      if (!document.hidden) void update(true, !!event)
     }
     const timer = setInterval(sync, logs ? 2000 : 30000)
     document.addEventListener('visibilitychange', sync)
@@ -164,7 +175,7 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
 
   async function send(raw: string) {
     const text = raw.trim()
-    if (!text || busy) return
+    if (!text || busy || posting.current || waiting(text)) return
     if (Array.from(text).length > 8000 || text.includes('\u0000')) {
       setError('Введите сообщение длиной от 1 до 8 000 символов без нулевых символов.')
       return
@@ -177,14 +188,18 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
     if (target) return navigate(target)
     version.current++
     scrolledUp.current = false
+    posting.current = true
+    setFailed(undefined)
     setSending(text)
     try {
       setData(await session.load(text))
       setSyncError('')
     } catch (e) {
       setError((e as Error).message)
+      if (e instanceof RetryableError) setFailed({ text, wait: e.retryAfter })
       setDraft(raw)
     } finally {
+      posting.current = false
       setSending('')
       input.current?.focus()
     }
@@ -301,7 +316,7 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
               {!busy && (
                 <div className="choices">
                   {data.choices.map((choice, i) => (
-                    <button key={i} onClick={() => send(choice)}>
+                    <button key={i} disabled={waiting(choice)} onClick={() => send(choice)}>
                       {choice}
                     </button>
                   ))}
@@ -328,11 +343,19 @@ export function Workspace({ session, finish }: { session: Session; finish: (hint
                     }
                   }}
                 />
-                <button className="primary" aria-label="Отправить" disabled={busy || !draft.trim()}>
-                  <ArrowUp />
+                <button
+                  className="primary"
+                  aria-label={retry ? 'Повторить отправку' : 'Отправить'}
+                  disabled={busy || !draft.trim() || waiting(draft)}
+                >
+                  {retry ? <RefreshCw /> : <ArrowUp />}
                 </button>
               </form>
-              <small>FitAgent может ошибаться. Проверяйте важные рекомендации.</small>
+              <small>
+                {waiting(draft)
+                  ? 'Повтор станет доступен после паузы. Сообщение не отправится автоматически.'
+                  : 'FitAgent может ошибаться. Проверяйте важные рекомендации.'}
+              </small>
             </div>
             {logs && (
               <section className="logs" aria-label="Журнал событий">

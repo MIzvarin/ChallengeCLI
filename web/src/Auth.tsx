@@ -96,7 +96,9 @@ export function Auth({
           {error && <p role="alert">{error}</p>}
           {signup && (
             <small>
-              Для взрослых 18+. Сообщения и данные профиля обрабатывает DeepSeek через OpenCode Go.
+              Для взрослых 18+. Для подготовки ответов данные чата и профиля передаются через
+              OpenCode Go в DeepSeek. Для выбора действий и справки используется GPT 6 Luna.
+              Поставщик Luna может хранить данные запроса до 30 дней.
             </small>
           )}
           <button className="primary" disabled={pending}>

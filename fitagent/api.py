@@ -1,22 +1,27 @@
 """Authenticated HTTP interface for the Android and web clients."""
 
+import asyncio
 import re
-from contextlib import nullcontext
-from threading import BoundedSemaphore
+from datetime import datetime, timedelta, timezone
+from math import ceil
 from time import perf_counter
 from typing import Literal, Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as HTTPError
 
-from fitagent.auth import authenticate, current_session, rotate, signing_key
+from fitagent import chat_receipts, deadline
+from fitagent.auth import AUTH_ERROR, authenticate, current_session, rotate, signing_key
+from fitagent.deadline import DeadlineExceeded, remaining
+from fitagent.limits import TURNS, BudgetExceeded, accept_request, budget_scope
 from fitagent.monitoring import chat_scope, lifespan, record
 from fitagent.postgres import PostgresStorage, database
-from fitagent.server import handle, poll
+from fitagent.provider_failure import ProviderFailure, failure_scope
+from fitagent.server import build_service, handle, poll, snapshot
 
 app = FastAPI(
     lifespan=lifespan,
@@ -27,10 +32,10 @@ app = FastAPI(
 )
 BUSY = "Запрос уже обрабатывается. Подождите и повторите попытку."
 FAILED = "Не удалось обработать запрос. Повторите попытку позже."
-TURNS = BoundedSemaphore(3)
 FIELDS = {
     "username": "Логин должен содержать от 3 до 64 латинских букв, цифр или знаков . _ -.",
     "password": "Введите пароль длиной от 8 до 128 символов.",
+    "localId": "Идентификатор сообщения localId должен быть в формате UUID версии 4. Обновите приложение и повторите отправку.",
     "text": "Введите сообщение длиной от 1 до 8 000 символов.",
     "refresh_token": "Сессия недействительна. Войдите снова.",
 }
@@ -47,6 +52,7 @@ class RefreshRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
+    local_id: Optional[UUID4] = Field(default=None, alias="localId")
 
 
 class TokenPair(BaseModel):
@@ -84,7 +90,13 @@ class ClientState(BaseModel):
 @app.middleware("http")
 async def privacy(request, call_next):
     try:
-        with chat_scope() if request.url.path == "/api/chat" else nullcontext():
+        if request.url.path == "/api/chat":
+            with chat_scope(), deadline.time_budget(deadline.CHAT_SECONDS):
+                try:
+                    response = await asyncio.wait_for(call_next(request), deadline.CHAT_SECONDS)
+                except asyncio.TimeoutError as exc:
+                    response = await deadline_error(request, exc)
+        else:
             response = await call_next(request)
     except Exception:
         # Never pass database errors, input, or provider responses to ASGI logs.
@@ -93,13 +105,24 @@ async def privacy(request, call_next):
     return response
 
 
+@app.exception_handler(DeadlineExceeded)
+async def deadline_error(request, exc):
+    return JSONResponse(
+        {
+            "detail": "Время обработки истекло. Обновите чат и проверьте результат перед повторной отправкой."
+        },
+        status_code=504,
+        headers={"Retry-After": "1"},
+    )
+
+
 @app.exception_handler(HTTPError)
 async def http_error(request, exc):
     detail = {
         404: "Адрес не найден. Проверьте ссылку.",
         405: "Способ отправки не поддерживается. Проверьте запрос.",
     }.get(exc.status_code, exc.detail)
-    return JSONResponse({"detail": detail}, status_code=exc.status_code)
+    return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -144,47 +167,122 @@ def logout(data: RefreshRequest):
     return Response(status_code=204)
 
 
-def process(identity, tasks, message=None):
+def process(identity, tasks, message=None, *, local_id=None, opened=False):
     uid, sid = identity
     store = PostgresStorage(uid)
     if message is None:
-        current = poll(store, sid)
+        current = poll(store, sid, tasks) if opened else poll(store, sid)
         if current is not None:
             return current
-    # A separate lock namespace serializes writes across workers without blocking log reads.
-    if not TURNS.acquire(blocking=False):
-        raise HTTPException(503, BUSY)
-    try:
-        with database().begin() as conn:
+    with TURNS.slot(uid) as status:
+        if status == "busy":
+            raise HTTPException(409, BUSY)
+        if status != "wait":
+            detail = (
+                "Очередь заполнена."
+                if status == "full"
+                else "За минуту место в очереди не освободилось."
+            )
+            raise HTTPException(
+                503, detail + " Повторите запрос через минуту.", headers={"Retry-After": "60"}
+            )
+        engine = database()
+        with engine.begin() as conn:
+            # Recheck revocation after waiting, before any work on the account.
+            if not conn.execute(
+                text(
+                    "SELECT 1 FROM sessions WHERE account_id=:uid AND id=:sid AND expires_at>now()"
+                ),
+                {"uid": uid, "sid": sid},
+            ).scalar():
+                raise HTTPException(401, AUTH_ERROR)
             if not conn.execute(
                 text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": -uid}
             ).scalar():
                 raise HTTPException(409, BUSY)
+            if message is not None:
+                started = perf_counter()
+                remaining()
+                if local_id is None:
+                    wait = accept_request(engine, uid)
+                else:
+                    digest = chat_receipts.fingerprint(uid, local_id, message)
+                    if chat_receipts.is_replay(conn, uid, local_id, digest):
+                        current = poll(store, sid)
+                        if current is not None:
+                            return current
+                        # A different session or day has no active window. Never
+                        # start a new turn or enqueue work on behalf of a replay.
+                        with store.connect():
+                            return snapshot(build_service(store))
+                    wait = accept_request(engine, uid, local_id=local_id, digest=digest)
+                if wait:
+                    record("quota", "user", started)
+                    raise HTTPException(
+                        429,
+                        f"Достигнут лимит сообщений за час. Повторите через {ceil(wait / 60)} мин.",
+                        headers={"Retry-After": str(wait)},
+                    )
             try:
-                return handle(store, sid, tasks, message)
+                with (
+                    chat_receipts.protect(engine, store, local_id),
+                    failure_scope(),
+                    budget_scope(),
+                ):
+                    remaining()
+                    result = handle(store, sid, tasks, message)
+                    remaining()
+                if local_id is not None:
+                    chat_receipts.complete(conn, uid, local_id)
+                return result
+            except ProviderFailure as exc:
+                raise HTTPException(
+                    exc.status_code, str(exc), headers={"Retry-After": str(exc.retry_after)}
+                ) from None
+            except BudgetExceeded:
+                now = datetime.now(timezone(timedelta(hours=3)))
+                midnight = (now + timedelta(days=1)).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                raise HTTPException(
+                    429,
+                    "Дневного бюджета помощника недостаточно. Повторите после 00:00 МСК. "
+                    "Профиль и сохранённые данные доступны.",
+                    headers={"Retry-After": str(ceil((midnight - now).total_seconds()))},
+                ) from None
             except ValueError as exc:
                 detail = str(exc)
                 if not re.match(r"[А-Яа-яЁё]", detail):
                     detail = FAILED
                 raise HTTPException(422, detail) from None
-    finally:
-        TURNS.release()
 
 
 @app.get("/api/state", response_model=ClientState)
-def state(tasks: BackgroundTasks, identity=Depends(current_session)):
+def state(
+    tasks: BackgroundTasks,
+    identity=Depends(current_session),
+    x_chat_open: Optional[str] = Header(default=None),
+):
+    if x_chat_open == "1":
+        return process(identity, tasks, opened=True)
     return process(identity, tasks)
 
 
 @app.post("/api/chat", response_model=ClientState)
 def chat(data: ChatRequest, tasks: BackgroundTasks, identity=Depends(current_session)):
+    remaining()
     message = data.text.strip()
     if not message or "\x00" in message:
         raise HTTPException(422, FIELDS["text"])
     started = perf_counter()
     error = None
     try:
+        if data.local_id is not None:
+            return process(identity, tasks, message, local_id=data.local_id)
         return process(identity, tasks, message)
+    except DeadlineExceeded:
+        error = "http_504"
+        raise
     except HTTPError as exc:
         error = f"http_{exc.status_code}"
         raise

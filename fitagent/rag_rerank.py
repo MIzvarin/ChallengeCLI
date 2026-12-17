@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import httpx
 
+from fitagent.inference import post
 from fitagent.memory_schema import unique_object
 from fitagent.tokens import api_usage
 
@@ -37,13 +38,15 @@ def rerank_scores(
     request = {"purpose": "help_rerank", "request_id": str(uuid4()), "model": model}
     audit("api_request", request)
     try:
-        response = client.post(
+        response = post(
+            client,
             endpoint,
             headers={
                 "User-Agent": "fitagent/0.1.0",
                 **({"Authorization": f"Bearer {key}"} if key else {}),
             },
-            json={"model": model, "state": question, "questions": questions},
+            purpose="help_rerank",
+            payload={"model": model, "state": question, "questions": questions},
         )
     except httpx.HTTPError as exc:
         audit("api_error", {**request, "type": type(exc).__name__})

@@ -14,8 +14,7 @@ class Session(app: Application) : AndroidViewModel(app) {
         followRedirects = false
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
-            requestTimeoutMillis = 310_000
-            socketTimeoutMillis = 305_000
+            socketTimeoutMillis = 365_000
         }
         engine { config { retryOnConnectionFailure(false) } }
     }
@@ -31,6 +30,13 @@ class Session(app: Application) : AndroidViewModel(app) {
         private set
     var error by mutableStateOf<String?>(null)
     var draft by mutableStateOf("")
+    var failedMessage by mutableStateOf<String?>(null)
+        private set
+    private var waiting by mutableStateOf(false)
+    private var cooldown: Job? = null
+
+    fun canSend(message: String): Boolean = !busy && message.isNotBlank() &&
+        !(waiting && failedMessage == message.trim())
 
     init {
         request { if (api.signedIn) api.state() else null }
@@ -41,11 +47,13 @@ class Session(app: Application) : AndroidViewModel(app) {
         api.state()
     }
 
-    fun refresh(silent: Boolean = false) = request(silent = silent) { api.state() }
+    fun refresh(silent: Boolean = false, open: Boolean = !silent) =
+        request(silent = silent) { api.state(open = open) }
 
     fun send(message: String) {
         val text = message.trim()
-        if (busy || text.isEmpty()) return
+        if (!canSend(text)) return
+        clearFailure()
         if (message == draft) draft = ""
         request(message = text) { api.state(text) }
     }
@@ -57,6 +65,12 @@ class Session(app: Application) : AndroidViewModel(app) {
     }
 
     private var polling: Job? = null
+
+    private fun clearFailure() {
+        cooldown?.cancel()
+        waiting = false
+        failedMessage = null
+    }
 
     private fun request(
         message: String? = null,
@@ -76,14 +90,25 @@ class Session(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!silent || e is ApiError) {
+                if (!silent || (e is ApiError && error == null && !busy)) {
                     error = (e as? ApiError)?.explanation
-                        ?: "Нет ответа от FitAgent. Проверьте интернет и повторите запрос."
+                        ?: if (message != null)
+                            "Нет ответа от FitAgent. Перед повторной отправкой обновите чат и проверьте результат."
+                        else "Нет ответа от FitAgent. Проверьте интернет и повторите запрос."
+                }
+                if (message != null && e is ApiError) e.retryAfter?.let { seconds ->
+                    failedMessage = message
+                    waiting = seconds > 0
+                    cooldown = viewModelScope.launch {
+                        delay(seconds * 1000L)
+                        waiting = false
+                    }
                 }
                 if (message != null && draft.isEmpty()) draft = message
             } finally {
                 active = withContext(Dispatchers.IO) { api.signedIn }
                 if (!active) {
+                    clearFailure()
                     draft = ""
                     snapshot = null
                 }

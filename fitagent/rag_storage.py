@@ -159,8 +159,10 @@ def load_comparable_indexes(path, endpoint, model, checksum):
     return _load_indexes(path, endpoint, model, checksum, STRATEGIES)
 
 
-def load_markdown_index(path, endpoint, model, checksum):
-    _, indexes, dimensions = _load_indexes(path, endpoint, model, checksum, ("markdown",))
+def load_markdown_index(path, endpoint, model, checksum, *, with_metadata=False):
+    metadata, indexes, dimensions = _load_indexes(path, endpoint, model, checksum, ("markdown",))
+    if with_metadata:
+        return indexes["markdown"], dimensions, metadata["markdown"]
     return indexes["markdown"], dimensions
 
 

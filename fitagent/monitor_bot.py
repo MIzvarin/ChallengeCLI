@@ -56,7 +56,7 @@ def report(start, end):
     share = f"{d['errors'] / count:.1%}" if count else "нет запросов"
     lines = [
         f"FitAgent · {start:%d.%m %H:%M} – {end:%d.%m %H:%M} МСК",
-        f"Оценка Flash ${d['usd']:.8f} из $5 · токенов {d['tokens']}",
+        f"Оценка по моделям ${d['usd']:.8f} из $5 · токенов {d['tokens']}",
         f"Запросов {count}, ошибок {d['errors']} ({share})",
         f"Ошибок LLM {d['llm_errors']}, инструментов {d['tool_errors']}, повторов {d['retries']}",
     ]
@@ -95,7 +95,7 @@ def budget(state, usd, when):
     if level > previous:
         send(
             f"⚠️ FitAgent · достигнуто {level * 20}% бюджета. "
-            f"Оценка Flash за {when:%d.%m.%Y} МСК ${usd:.6f} из $5."
+            f"С учётом резерва за {when:%d.%m.%Y} МСК ${usd:.6f} из $5."
         )
     state.update(day=day, level=max(previous, level))
 

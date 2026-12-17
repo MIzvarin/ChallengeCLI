@@ -60,5 +60,40 @@ def price(data, model, when):
             amount = Decimal(str(cost))
             if amount.is_finite() and amount >= 0:
                 return amount, "provider"
-    amount = flash_estimate(data, model, when)
+    amount = estimate(data, model, when)
     return amount, "estimate" if amount is not None else None
+
+
+def estimate(data, model, when):
+    """List-price equivalent, even for calls fully covered by a subscription."""
+    usage = api_usage(data)
+    incoming = usage["input_tokens"]
+    cached = usage["cached_tokens"] or 0
+    if incoming is None or cached > incoming:
+        return None
+    if model == "gpt-6-luna":
+        outgoing = usage["output_tokens"]
+        if outgoing is None:
+            return None
+        rate = 2 if incoming > 272000 else 1
+        return (
+            Decimal("0.01") * rate * (10 * incoming - 9 * cached)
+            + Decimal("0.25") * (rate + 1) * outgoing
+        ) / 1_000_000
+    if model in INPUT_PRICES:
+        return INPUT_PRICES[model] * incoming / 1_000_000
+    return flash_estimate(data, model, when)
+
+
+INPUT_PRICES = {"jev-1.14": Decimal("0.042"), "qwen3-embedding-8b": Decimal("0.01")}
+
+
+def upper_cost(payload, model, output_limit):
+    """Bound uncached usage using UTF-8 bytes and the largest applicable rates."""
+    import json
+
+    incoming = len(json.dumps(payload, ensure_ascii=False).encode()) + 1024
+    if model in INPUT_PRICES:
+        return INPUT_PRICES[model] * incoming / 1_000_000
+    # DeepSeek's maximum output for requests without an explicit cap is 384k.
+    return (Decimal("0.30") * incoming + Decimal("1.20") * (output_limit or 384000)) / 1_000_000

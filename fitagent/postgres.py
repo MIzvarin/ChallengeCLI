@@ -7,6 +7,7 @@ from threading import local
 
 from sqlalchemy import create_engine
 
+from fitagent.deadline import remaining
 from fitagent.storage import Storage
 
 
@@ -85,8 +86,9 @@ def statement(query):
 class RepositoryConnection:
     """Expose the subset of DB-API used by the shared domain repositories."""
 
-    def __init__(self, connection):
+    def __init__(self, connection, store):
         self.connection = connection
+        self.store = store
         self.lastrowid = None
 
     def execute(self, query, parameters=()):
@@ -104,6 +106,17 @@ class RepositoryConnection:
             )
         )
         cursor.execute(sql + (" RETURNING id" if returning else ""), tuple(parameters))
+        # Only known non-domain writes are safe to ignore for a retry. Mark
+        # before commit: a lost connection can leave its outcome uncertain.
+        if not cursor.statusmessage.startswith("SELECT") and not query.startswith(
+            (
+                "INSERT INTO events(",
+                "INSERT OR REPLACE INTO summaries ",
+                "DELETE FROM summaries WHERE cache_key LIKE ",
+                "INSERT OR IGNORE INTO settings VALUES ('session', ?)",
+            )
+        ):
+            self.store.has_domain_writes = True
         if returning:
             self.lastrowid = cursor.fetchone()[0]
             cursor.close()
@@ -112,6 +125,7 @@ class RepositoryConnection:
 
     def executemany(self, query, rows):
         with self.connection.cursor() as cursor:
+            self.store.has_domain_writes = True
             cursor.executemany(statement(query), rows)
 
 
@@ -120,19 +134,27 @@ class PostgresStorage(Storage):
 
     def __init__(self, account_id):
         self.account_id = account_id
+        self.has_domain_writes = False
         self._active = local()
 
     @contextmanager
     def connect(self, *, session=None):
+        remaining()
         existing = getattr(self._active, "raw", None)
         if existing is not None:
             if session is not None:
                 raise RuntimeError("Проверка сессии требует отдельной транзакции.")
             with existing.transaction():
-                yield RepositoryConnection(existing)
+                yield RepositoryConnection(existing, self)
             return
         with database().begin() as connection:
             raw = connection.connection.driver_connection
+            left = remaining()
+            if left is not None:
+                raw.execute(
+                    "SELECT set_config('statement_timeout', %s, true)",
+                    (str(max(1, int(left * 1000))),),
+                )
             # Serialize window writes with logout without blocking it during model calls.
             if (
                 session is not None
@@ -148,6 +170,7 @@ class PostgresStorage(Storage):
             raw.execute("SELECT pg_advisory_xact_lock(%s::bigint)", (self.account_id,))
             self._active.raw = raw
             try:
-                yield RepositoryConnection(raw)
+                yield RepositoryConnection(raw, self)
+                remaining()
             finally:
                 del self._active.raw

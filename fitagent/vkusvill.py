@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from fitagent import deadline
 from fitagent.nutrition_schema import PRODUCT_TERMS, READY_DISH_TERMS
 from fitagent.operation_metrics import tool_attempt
 
@@ -140,10 +141,13 @@ class VkusvillClient:
         payload = {"jsonrpc": "2.0", "method": method, "params": params}
         if request_id is not None:
             payload["id"] = request_id
-        with client.stream("POST", MCP_URL, headers=headers, json=payload) as response:
+        with client.stream(
+            "POST", MCP_URL, headers=headers, json=payload, **deadline.request_options(client)
+        ) as response:
             response.raise_for_status()
             content = bytearray()
             for chunk in response.iter_bytes():
+                deadline.remaining()
                 content.extend(chunk)
                 if len(content) > 1_000_000:
                     raise ValueError(MCP_ERROR)
@@ -195,6 +199,7 @@ class VkusvillClient:
                 reason, delay = retry
                 if self.audit:
                     self.audit("mcp_search_retry", {"attempt": attempt + 1, "reason": reason})
+                deadline.remaining(delay)
                 sleep(delay)
             except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
                 raise ValueError(MCP_ERROR) from None

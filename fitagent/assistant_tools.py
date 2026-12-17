@@ -5,6 +5,7 @@ from datetime import date
 from statistics import mean
 
 from fitagent import training
+from fitagent.limits import BudgetExceeded
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
 from fitagent.operation_metrics import tool_attempt
 from fitagent.provider import RoutingServiceError
@@ -131,7 +132,7 @@ def read_tool(service, call, memory, rows):
     raise ValueError
 
 
-def run_tools(service, question, memory, history):
+def run_tools(service, question, memory, history, *, plan=None):
     operations = memory["pending_facts"] + memory["pending_safety"]
     patch = memory["profile_change"]
     changes = [*operations, *([patch] if patch else [])]
@@ -147,10 +148,17 @@ def run_tools(service, question, memory, history):
     prepared = False
     answers = []
     seen = []
-    for _ in range(7):
+    for index in range(7):
         try:
-            call = select_tool(service.client, payload)
-        except RoutingServiceError:
+            if plan is None:
+                call = select_tool(service.client, payload)
+            elif index < len(plan):
+                call = plan[index]
+            else:
+                # The validated finite plan needs no paid finish call. Pending changes
+                # still go through the existing proposal and confirmation path below.
+                call = {"tool": "chat"}
+        except (BudgetExceeded, RoutingServiceError):
             raise
         except Exception:
             raise ValueError(
@@ -198,6 +206,8 @@ def run_tools(service, question, memory, history):
             try:
                 with tool_attempt(name):
                     result = read_tool(service, call, memory, rows)
+            except BudgetExceeded:
+                raise
             except Exception:
                 raise ValueError(FAILED) from None
             if name == "weights":
@@ -206,6 +216,8 @@ def run_tools(service, question, memory, history):
                 answers.append(result)
                 if name == "calculate":
                     rows = None
+        if plan is not None:
+            continue
         if name == "weights" and len(result) > 100:
             result = {"total": len(rows), "last_100": rows[-100:]}
         results.append(

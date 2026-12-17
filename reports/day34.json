@@ -1,0 +1,518 @@
+{
+  "before": {
+    "chat": [
+      {
+        "ok": true,
+        "seconds": 30.469,
+        "events": [
+          {
+            "name": "help_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.182,
+            "cost": "0.00029775",
+            "input_tokens": 1925,
+            "output_tokens": 15,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.278,
+            "cost": "0.0004647",
+            "input_tokens": 2922,
+            "output_tokens": 44,
+            "cached_tokens": 0
+          },
+          {
+            "name": "assistant_tool",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.467,
+            "cost": "0.000080136",
+            "input_tokens": 820,
+            "output_tokens": 54,
+            "cached_tokens": 512
+          },
+          {
+            "name": "nutrition_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.7,
+            "cost": "0.00009987",
+            "input_tokens": 1153,
+            "output_tokens": 35,
+            "cached_tokens": 640
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.368,
+            "cost": "0.00042045",
+            "input_tokens": 2335,
+            "output_tokens": 117,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 7.969,
+            "cost": "0.000555",
+            "input_tokens": 1476,
+            "output_tokens": 556,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 5.451,
+            "cost": "0.0004407",
+            "input_tokens": 2510,
+            "output_tokens": 107,
+            "cached_tokens": 0
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 27.56,
+        "events": [
+          {
+            "name": "help_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 1.683,
+            "cost": "0.00029835",
+            "input_tokens": 1929,
+            "output_tokens": 15,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.104,
+            "cost": "0.0004845",
+            "input_tokens": 2926,
+            "output_tokens": 76,
+            "cached_tokens": 0
+          },
+          {
+            "name": "assistant_tool",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 1.838,
+            "cost": "0.0001374",
+            "input_tokens": 828,
+            "output_tokens": 22,
+            "cached_tokens": 0
+          },
+          {
+            "name": "nutrition_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 1.518,
+            "cost": "0.00019515",
+            "input_tokens": 1161,
+            "output_tokens": 35,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.952,
+            "cost": "0.00042465",
+            "input_tokens": 2343,
+            "output_tokens": 122,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 13.677,
+            "cost": "0.00065415",
+            "input_tokens": 1493,
+            "output_tokens": 717,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.75,
+            "cost": "0.000186042",
+            "input_tokens": 2467,
+            "output_tokens": 101,
+            "cached_tokens": 1664
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 31.354,
+        "events": [
+          {
+            "name": "help_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.496,
+            "cost": "0.0002985",
+            "input_tokens": 1926,
+            "output_tokens": 16,
+            "cached_tokens": 0
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.744,
+            "cost": "0.00048345",
+            "input_tokens": 2923,
+            "output_tokens": 75,
+            "cached_tokens": 0
+          },
+          {
+            "name": "assistant_tool",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.83,
+            "cost": "0.00013965",
+            "input_tokens": 823,
+            "output_tokens": 27,
+            "cached_tokens": 0
+          },
+          {
+            "name": "nutrition_route",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.07,
+            "cost": "0.0001944",
+            "input_tokens": 1156,
+            "output_tokens": 35,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 2.808,
+            "cost": "0.000147492",
+            "input_tokens": 2338,
+            "output_tokens": 69,
+            "cached_tokens": 1664
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 9.303,
+            "cost": "0.00059055",
+            "input_tokens": 1433,
+            "output_tokens": 626,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.014,
+            "cost": "0.000243342",
+            "input_tokens": 2729,
+            "output_tokens": 131,
+            "cached_tokens": 1664
+          }
+        ]
+      }
+    ],
+    "load": [
+      {
+        "users": 1,
+        "peak": 1,
+        "success": 1,
+        "rejected": [],
+        "p50_ms": 105,
+        "p95_ms": 105
+      },
+      {
+        "users": 3,
+        "peak": 3,
+        "success": 3,
+        "rejected": [],
+        "p50_ms": 105,
+        "p95_ms": 108
+      },
+      {
+        "users": 10,
+        "peak": 3,
+        "success": 3,
+        "rejected": [
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503
+        ],
+        "p50_ms": 0,
+        "p95_ms": 106
+      },
+      {
+        "users": 30,
+        "peak": 3,
+        "success": 3,
+        "rejected": [
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503
+        ],
+        "p50_ms": 0,
+        "p95_ms": 105
+      }
+    ]
+  },
+  "after": {
+    "chat": [
+      {
+        "ok": true,
+        "seconds": 23.513,
+        "events": [
+          {
+            "name": "unified_route",
+            "model": "gpt-6-luna",
+            "error": null,
+            "seconds": 2.366,
+            "cost": "0.00004963",
+            "input_tokens": 2398,
+            "output_tokens": 45,
+            "cached_tokens": 2363
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 5.093,
+            "cost": "0.0004809",
+            "input_tokens": 2922,
+            "output_tokens": 71,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.71,
+            "cost": "0.000426",
+            "input_tokens": 2336,
+            "output_tokens": 126,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 7.376,
+            "cost": "0.00049695",
+            "input_tokens": 1489,
+            "output_tokens": 456,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.894,
+            "cost": "0.000222408",
+            "input_tokens": 2564,
+            "output_tokens": 106,
+            "cached_tokens": 1536
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 27.166,
+        "events": [
+          {
+            "name": "unified_route",
+            "model": "gpt-6-luna",
+            "error": null,
+            "seconds": 3.107,
+            "cost": "0.00003826",
+            "input_tokens": 2399,
+            "output_tokens": 28,
+            "cached_tokens": 2396
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.853,
+            "cost": "0.0004647",
+            "input_tokens": 2926,
+            "output_tokens": 43,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.218,
+            "cost": "0.00041565",
+            "input_tokens": 2339,
+            "output_tokens": 108,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 10.104,
+            "cost": "0.000427788",
+            "input_tokens": 1474,
+            "output_tokens": 564,
+            "cached_tokens": 896
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.828,
+            "cost": "0.000216642",
+            "input_tokens": 2623,
+            "output_tokens": 113,
+            "cached_tokens": 1664
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "seconds": 25.153,
+        "events": [
+          {
+            "name": "unified_route",
+            "model": "gpt-6-luna",
+            "error": null,
+            "seconds": 1.944,
+            "cost": "0.00005023",
+            "input_tokens": 2399,
+            "output_tokens": 46,
+            "cached_tokens": 2363
+          },
+          {
+            "name": "memory_extraction",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.106,
+            "cost": "0.00010773",
+            "input_tokens": 2923,
+            "output_tokens": 76,
+            "cached_tokens": 2560
+          },
+          {
+            "name": "safety_request",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 3.632,
+            "cost": "0.0003966",
+            "input_tokens": 2340,
+            "output_tokens": 76,
+            "cached_tokens": 0
+          },
+          {
+            "name": "answer",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 12.191,
+            "cost": "0.0006567",
+            "input_tokens": 1446,
+            "output_tokens": 733,
+            "cached_tokens": 0
+          },
+          {
+            "name": "safety_response",
+            "model": "deepseek-v4.1-flash",
+            "error": null,
+            "seconds": 4.176,
+            "cost": "0.00045855",
+            "input_tokens": 2741,
+            "output_tokens": 79,
+            "cached_tokens": 0
+          }
+        ]
+      }
+    ],
+    "load": [
+      {
+        "users": 1,
+        "peak": 1,
+        "success": 1,
+        "rejected": [],
+        "p50_ms": 104,
+        "p95_ms": 104
+      },
+      {
+        "users": 3,
+        "peak": 3,
+        "success": 3,
+        "rejected": [],
+        "p50_ms": 106,
+        "p95_ms": 107
+      },
+      {
+        "users": 10,
+        "peak": 3,
+        "success": 10,
+        "rejected": [],
+        "p50_ms": 239,
+        "p95_ms": 453
+      },
+      {
+        "users": 30,
+        "peak": 3,
+        "success": 23,
+        "rejected": [
+          503,
+          503,
+          503,
+          503,
+          503,
+          503,
+          503
+        ],
+        "p50_ms": 311,
+        "p95_ms": 829
+      }
+    ]
+  }
+}

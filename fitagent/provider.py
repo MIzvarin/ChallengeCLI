@@ -2,13 +2,15 @@
 
 import json
 import os
-from time import perf_counter
 from uuid import uuid4
 
 import httpx
 
 from fitagent import monitoring
+from fitagent.inference import LUNA_MODEL, post
+from fitagent.memory_schema import unique_object, validate_shape
 from fitagent.operation_metrics import failure_code, model_retry
+from fitagent.provider_failure import record_failure
 from fitagent.safety_schema import SafetyValidationError
 from fitagent.tokens import api_usage
 
@@ -16,7 +18,8 @@ MEMORY_URL = "https://opencode.ai/inference/go/openai/v1/responses"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 MEMORY_OUTPUT_LIMIT = 8192
 GO_CHAT_URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
-ROUTING_PURPOSES = {"help_route", "training_route", "assistant_tool"}
+ROUTING_PURPOSES = {"help_route", "training_route", "assistant_tool", "unified_route"}
+LUNA_PURPOSES = {*ROUTING_PURPOSES, "help_answer"}
 
 
 class RoutingServiceError(ValueError):
@@ -59,10 +62,11 @@ class ModelClient:
             raise ValueError("API вернул неверный формат ответа. Повторите запрос.") from None
 
     def generate_structured(self, messages, schema, purpose="memory_extraction"):
-        """No fallback to JSON mode/plain text and no automatic paid retries."""
+        """Keep the strict output schema across provider switches."""
+        model = LUNA_MODEL if purpose in LUNA_PURPOSES else DEFAULT_MODEL
         output_limit = None if purpose == "nutrition_selection" else MEMORY_OUTPUT_LIMIT
         payload = {
-            "model": DEFAULT_MODEL,
+            "model": model,
             "input": messages,
             "stream": False,
             "store": False,
@@ -78,9 +82,7 @@ class ModelClient:
         }
         if output_limit is not None:
             payload["max_output_tokens"] = output_limit
-        return self._post(
-            MEMORY_URL, payload, purpose, DEFAULT_MODEL, output_limit, self._structured_text
-        )
+        return self._post(MEMORY_URL, payload, purpose, model, output_limit, self._structured_text)
 
     @staticmethod
     def _structured_text(data, purpose):
@@ -131,30 +133,66 @@ class ModelClient:
 
     def _post(self, url, payload, purpose, model, output_limit, parse):
         if offline_mode():
+            record_failure()
             if purpose in ROUTING_PURPOSES:
                 raise RoutingServiceError(RoutingServiceError.OFFLINE)
             raise ValueError("Сетевые запросы отключены. Для ответа включите доступ к облаку.")
         if not self.key:
+            record_failure()
             if purpose.startswith("safety_"):
                 raise SafetyValidationError("missing_api_key")
             if purpose in ROUTING_PURPOSES:
                 raise RoutingServiceError(RoutingServiceError.UNAVAILABLE)
             raise ValueError("Заполните OPENCODE_API_KEY в .env и перезапустите fitagent.")
-        request = {"purpose": purpose, "request_id": str(uuid4())}
-        self.audit("api_request", {**request, "model": model, "output_limit": output_limit})
-        started = perf_counter()
+        request = {"purpose": purpose}
+
+        def begin(current, attempt, start):
+            nonlocal started, model, retried
+            started, model, retried = start, current, bool(attempt)
+            request["request_id"] = str(uuid4())
+            self.audit("api_request", {**request, "model": model, "output_limit": output_limit})
+
+        def end_attempt():
+            nonlocal started
+            # The transport recorded the failed attempt. A budget denial can
+            # prevent the next attempt from starting.
+            started = None
+
+        def validate(data, purpose):
+            # Inspect the structured payload for availability tracking only. Domain
+            # parsers retain their own diagnostics, including safety rule failures.
+            raw = parse(data, purpose)
+            schema = payload.get("text", {}).get("format", {}).get("schema")
+            if schema:
+                try:
+                    validate_shape(json.loads(raw, object_pairs_hook=unique_object), schema)
+                except (KeyError, TypeError, RecursionError):
+                    raise ValueError from None
+
+        started = None
+        retried = False
         data = None
         error = "internal"
+        timeout = (
+            30 if purpose in ROUTING_PURPOSES else 90 if purpose.startswith("safety_") else 180
+        )
         try:
-            with httpx.Client(timeout=httpx.Timeout(180, connect=15)) as client:
-                response = client.post(
+            with httpx.Client(timeout=httpx.Timeout(timeout, connect=10)) as client:
+                response = post(
+                    client,
                     url,
+                    payload=payload,
+                    purpose=purpose,
+                    output_limit=output_limit,
+                    begin=begin,
+                    on_retry=end_attempt,
+                    validate=validate,
+                    fallback=DEFAULT_MODEL if model == LUNA_MODEL else None,
                     headers={
                         "Authorization": f"Bearer {self.key}",
                         "User-Agent": "fitagent/0.1.0",
                         "x-opencode-session": self.session_id,
                     },
-                    json=payload,
                 )
             if response.status_code != 200:
                 error = f"http_{response.status_code}"
@@ -163,9 +201,7 @@ class ModelClient:
                     raise SafetyValidationError("http_error", http_status=response.status_code)
                 if purpose in ROUTING_PURPOSES:
                     raise RoutingServiceError(RoutingServiceError.UNAVAILABLE)
-                raise ValueError(
-                    f"API вернул HTTP {response.status_code}. Проверьте ключ и лимиты."
-                )
+                raise ValueError("Сервис помощника временно недоступен. Повторите запрос позже.")
             data = response.json()
             self.audit("api_usage", {**request, **api_usage(data)})
             if not isinstance(data, dict):
@@ -203,12 +239,13 @@ class ModelClient:
             error = None
             return result
         finally:
-            monitoring.record(
-                "llm",
-                purpose,
-                started,
-                error=error,
-                retry=model_retry.get(),
-                data=data if isinstance(data, dict) else None,
-                model=model,
-            )
+            if started is not None:
+                monitoring.record(
+                    "llm",
+                    purpose,
+                    started,
+                    error=error,
+                    retry=retried or model_retry.get(),
+                    data=data if isinstance(data, dict) else None,
+                    model=model,
+                )

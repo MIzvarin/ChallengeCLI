@@ -1,6 +1,7 @@
 package fitagent
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -10,6 +11,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.*
 import kotlinx.serialization.json.*
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 @Serializable
 data class Message(val role: String, val content: String)
@@ -59,34 +62,54 @@ fun credentialsError(username: String, password: String): String? = when {
     else -> null
 }
 
-class ApiError(val explanation: String) : Exception(explanation)
+class ApiError(val explanation: String, val retryAfter: Int? = null) : Exception(explanation)
 
 /** Serialize refresh rotations and writes, including state polling during a chat request. */
 class FitApi(private val client: HttpClient, private val store: TokenStore) {
     private val format = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private var access: String? = null
+    private var pending: Map<String, String>? = null
     private val root = "https://109.120.178.182/api/"
     val signedIn: Boolean get() = access != null || store.read() != null
 
     private suspend fun call(
-        path: String, body: Map<String, String>?, bearer: String? = null,
+        path: String, body: Map<String, String>?, bearer: String? = null, open: Boolean = false,
     ): HttpResponse = client.request(root + path) {
+        timeout {
+            requestTimeoutMillis = when (path) {
+                "chat" -> 360_000
+                "state" -> 90_000
+                else -> 30_000
+            }
+        }
         if (body != null) {
             method = HttpMethod.Post
             contentType(ContentType.Application.Json)
             setBody(format.encodeToString(body))
         }
+        if (open) header("X-Chat-Open", "1")
         bearer?.let { bearerAuth(it) }
     }
 
     private suspend inline fun <reified T> parse(response: HttpResponse): T {
         val content = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            val detail = if (response.status.value in 400..499) {
+            val status = response.status.value
+            val detail = if (status in 400..499 || status == 503 || status == 504) {
                 runCatching { format.parseToJsonElement(content).jsonObject["detail"]?.jsonPrimitive?.content }
                     .getOrNull()?.takeIf { it.length <= 500 && it.any { c -> c in 'А'..'я' } }
             } else null
+            if (status == 429 || status == 503 || status == 504) {
+                val wait = response.headers[HttpHeaders.RetryAfter]?.toIntOrNull()?.takeIf { it in 1..86400 } ?: 0
+                val safe = detail?.takeIf { it.matches(Regex("[А-Яа-яЁё][А-Яа-яЁё0-9 .,:!–—-]*")) }
+                val fallback = when (status) {
+                    429 -> "Слишком много запросов. Повторите попытку позже."
+                    504 -> "Время обработки истекло. Обновите чат и проверьте результат перед повторной отправкой."
+                    else -> "Сервис временно недоступен. Повторите попытку позже."
+                }
+                throw ApiError(safe ?: fallback, wait)
+            }
             throw ApiError(detail ?: "Не удалось выполнить запрос. Повторите позже.")
         }
         return format.decodeFromString(content)
@@ -102,10 +125,12 @@ class FitApi(private val client: HttpClient, private val store: TokenStore) {
         credentialsError(username, password)?.let { throw ApiError(it) }
         val route = if (register) "auth/register" else "auth/login"
         accept(call(route, mapOf("username" to username, "password" to password)))
+        pending = null
     }
 
     private fun clearTokens() {
         access = null
+        pending = null
         store.save(null)
     }
 
@@ -121,23 +146,27 @@ class FitApi(private val client: HttpClient, private val store: TokenStore) {
         accept(response)
     }
 
-    suspend fun state(text: String? = null): Snapshot = mutex.withLock {
+    @OptIn(ExperimentalUuidApi::class)
+    suspend fun state(text: String? = null, open: Boolean = text == null): Snapshot = mutex.withLock {
         val body = text?.let {
             if (it.isBlank()) throw ApiError("Введите сообщение.")
+            if ('\u0000' in it) throw ApiError("Удалите нулевые символы из сообщения.")
             if (it.codePointCount() > 8000) throw ApiError("Сократите сообщение до 8000 символов.")
-            mapOf("text" to it)
+            pending?.takeIf { body -> body["text"] == it }
+                ?: mapOf("text" to it, "localId" to Uuid.random().toString()).also { body -> pending = body }
         }
         val path = if (text == null) "state" else "chat"
         val restored = access == null
         if (restored) renew()
-        var response = call(path, body, access)
+        var response = call(path, body, access, open && text == null)
         if (!restored && response.status == HttpStatusCode.Unauthorized) {
             response.bodyAsText()
             renew()
-            response = call(path, body, access)
+            response = call(path, body, access, open && text == null)
         }
         if (response.status == HttpStatusCode.Unauthorized) expired()
-        parse<Snapshot>(response)
+        if (body != null && response.headers["X-Chat-Final"] == "1") pending = null
+        parse<Snapshot>(response).also { if (body != null) pending = null }
     }
 
     suspend fun logout() = mutex.withLock {

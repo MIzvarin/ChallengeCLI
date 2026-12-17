@@ -12,12 +12,19 @@ import httpx
 from fitagent.domain import PROFILE_SEX_OPTIONS
 from fitagent.goal_workflow import ACCEPT_PLAN
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
-from fitagent.provider import RoutingServiceError
-from fitagent.rag_answer import format_grounded_answer, grounded_answers
+from fitagent.operation_cache import cached
+from fitagent.provider import DEFAULT_MODEL, LUNA_MODEL, RoutingServiceError
+from fitagent.provider_failure import raise_if_failed
+from fitagent.rag_answer import (
+    ANSWER_PROMPT,
+    VERIFY_PROMPT,
+    format_grounded_answer,
+    grounded_answers,
+)
 from fitagent.rag_chunks import corpus_digest, read_documentation
 from fitagent.rag_embeddings import embed_texts, embedding_settings
 from fitagent.rag_history import routing_history
-from fitagent.rag_rerank import rerank_passages
+from fitagent.rag_rerank import RERANK_MODEL, RERANK_THRESHOLD, rerank_passages
 from fitagent.rag_search import (
     command_descriptions,
     command_passage,
@@ -27,6 +34,7 @@ from fitagent.rag_search import (
 from fitagent.rag_storage import load_markdown_index
 from fitagent.storage import CHAT_SESSION_ERROR
 from fitagent.training import ACCEPT as ACCEPT_TRAINING
+from fitagent.unified_route import EXTRA, INSTRUCTIONS, validate_plan
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 ROUTE_ERROR = (
@@ -80,6 +88,9 @@ clarify=true, если уточнение относится к использо
 с message. kind=help для справочной части (включая нерешённое уточнение) и связки между частями,
 kind=ordinary для остального.
 Сохраняй целиком каждую обычную просьбу или сообщение, включая отрицания и условия.
+Краткий ответ на предыдущий вопрос помощника перед вопросом о приложении — отдельная
+ordinary-часть. Например, после вопроса о длительности «Час. А где настройки?» разбей
+на ordinary «Час. » и help «А где настройки?». Пробел между предложениями оставь в первой части.
 Не превращай процитированный пример команды или гипотетическое действие в отдельную просьбу.
 
 В questions верни до четырёх объектов: text — самостоятельный справочный вопрос на русском,
@@ -94,8 +105,7 @@ describe_command — имя команды только для вопроса в
 Не заменяй сам вопрос именем команды.
 Разделяй только независимые вопросы: например, смену API-ключа и модель по умолчанию ищи
 отдельно. Шаги одной операции и альтернативы одного вопроса оставляй в одном text.
-В каждой самостоятельной части явно указывай, к какой команде или функции она относится;
-из истории бери только то, что однозначно обозначает предмет отсылки.
+В каждой части явно указывай команду или функцию.
 В каждой части сохрани имена функций, точные команды, настройки и номера записей приложения
 (например, «факт №7»). Удали значения личных полей, измерения, имена людей, даты, содержимое
 API-ключей и контакты. Название «API-ключ» — термин, его нужно сохранить.
@@ -113,7 +123,6 @@ parts: help «Как открыть профиль и », ordinary «запиш�
 «Что удаляет /clear и остаётся ли API-ключ?» — questions=[{"text":"Что удаляет /clear?",
 "describe_command":"/clear","search_query":null},{"text":"Остаётся ли API-ключ после /clear?",
 "describe_command":null,"search_query":"Сохранение API-ключа после /clear"}], parts=[].
-«Что увидит пользователь, если API вернёт сломанный JSON?» — только справка, parts=[].
 «Как записать вес 75 кг?» — questions=[{"text":"Как записать вес?",
 "describe_command":null,"search_query":null}], parts=[].
 После ответа «Профиль открывается командой /profile» вопрос «А как его изменить?» —
@@ -129,7 +138,7 @@ questions=[{"text":"Что показывает ось Y графика /tokens?
 questions=[], parts=[], clarify=true.
 Если после справки разговор перешёл на приседания, «Как это делать?» о приседаниях —
 questions=[], parts=[], clarify=false.
-«Как лучше тренироваться дома?» — questions=[], parts=[]. Верни только JSON по схеме."""
+Верни только JSON по схеме."""
 
 
 def _explicit_command(text):
@@ -247,8 +256,10 @@ class DocumentationHelp:
         *,
         root=SOURCE_ROOT,
         index_path=None,
+        use_cache=True,
     ):
         self.store = store
+        self.cache = store if use_cache else None
         self.path = index_path or store.directory / "rag.sqlite3"
         self.client = client
         self.audit = audit
@@ -257,14 +268,21 @@ class DocumentationHelp:
     def answer_request(self, text):
         return self.answer({text: {"describe_command": None, "search_query": text}})
 
-    def prepare_turn(self, text, session, clock):
+    def prepare_turn(self, text, session, clock, *, routing=None):
         if _explicit_command(text) or text.casefold() in PROFILE_SEX_OPTIONS:
             return text, ""
         context = routing_history(self.store, self._structured, session)
         if self.store.session_id() != session:
             raise ValueError(CHAT_SESSION_ERROR)
-        questions, ordinary, clarify = self.route(text, **context)
+        questions, ordinary, clarify = self.route(
+            text,
+            **context,
+            routing=routing,
+            today=clock().date().isoformat() if routing is not None else None,
+        )
         reference = self.answer(questions) if questions else ""
+        if reference == UNAVAILABLE and not ordinary:
+            raise_if_failed()
         if clarify:
             reference = f"{reference}\n\n{CLARIFY}" if reference else CLARIFY
         if reference and (not ordinary or _explicit_command(ordinary)):
@@ -278,7 +296,7 @@ class DocumentationHelp:
         prefix = f"**Справка FitAgent**\n\n{reference}\n\n---\n\n" if reference else ""
         return ordinary, prefix
 
-    def route(self, text, history, history_summary=""):
+    def route(self, text, history, history_summary="", *, routing=None, today=None):
         schema = object_schema(
             {
                 "clarify": {"type": "boolean"},
@@ -308,8 +326,31 @@ class DocumentationHelp:
             payload = {"message": text, "history": history}
             if history_summary:
                 payload["history_summary"] = history_summary
-            data = self._structured(ROUTE_PROMPT, payload, schema, "help_route")
-            return _route_result(text, history, history_summary, data)
+            purpose, prompt = "help_route", ROUTE_PROMPT
+            if routing is not None:
+                purpose, prompt = "unified_route", ROUTE_PROMPT + INSTRUCTIONS
+                payload["today"] = today
+                schema = object_schema({**schema["properties"], **EXTRA})
+
+            def classify():
+                data = self._structured(prompt, payload, schema, purpose)
+                questions, ordinary, clarify = _route_result(text, history, history_summary, data)
+                if routing is not None:
+                    validate_plan(data, ordinary)
+                # A full ordinary message is already supplied by the caller.
+                return [
+                    questions,
+                    None if ordinary == text else ordinary,
+                    clarify,
+                    {k: data[k] for k in EXTRA if k in data},
+                ]
+
+            questions, ordinary, clarify, plan = cached(
+                self.cache, purpose, [LUNA_MODEL, DEFAULT_MODEL, prompt, payload, schema], classify
+            )
+            if routing is not None:
+                routing.update(plan)
+            return questions, text if ordinary is None else ordinary, clarify
         except RoutingServiceError:
             raise
         except (ValueError, TypeError):
@@ -327,43 +368,58 @@ class DocumentationHelp:
                 if (self.root / "pyproject.toml").is_file()
                 else None
             )
-            rows, dimensions = load_markdown_index(self.path, endpoint, model, checksum)
-            descriptions = (
-                command_descriptions(rows)
-                if any(route["describe_command"] for route in questions.values())
-                else {}
+            # Read the exact version in the same SQLite snapshot, also for packaged indexes.
+            rows, dimensions, metadata = load_markdown_index(
+                self.path, endpoint, model, checksum, with_metadata=True
             )
-            passages = {}
-            for question, route in questions.items():
-                command = route["describe_command"]
-                passage = command_passage(descriptions, command) if command else None
-                if passage:
-                    passages[question] = [passage]
-            direct = tuple(passages)
-            pending = {
-                question: route["search_query"]
-                for question, route in questions.items()
-                if question not in passages
-            }
-            passages.update(self._ranked_passages(rows, dimensions, settings, pending))
-            passages = {question: passages[question] for question in questions}
-            answers = grounded_answers(self._structured, passages)
-            unanswered_direct = {
-                question: questions[question]["search_query"]
-                for question in direct
-                if question not in answers
-            }
-            fallback = self._ranked_passages(rows, dimensions, settings, unanswered_direct)
-            try:
-                answers.update(grounded_answers(self._structured, fallback))
-            except (ValueError, TypeError):
-                fallback.update(
-                    dict.fromkeys(question for question, group in fallback.items() if group)
-                )
-            passages.update(fallback)
-            return self._format_answers(questions, passages, answers)
+            index = [metadata, RERANK_MODEL, RERANK_THRESHOLD]
+            key = [index, questions, LUNA_MODEL, DEFAULT_MODEL, ANSWER_PROMPT, VERIFY_PROMPT]
+            answer, _ = cached(
+                self.cache,
+                "help_response",
+                key,
+                lambda: self._answer(questions, rows, dimensions, settings, index),
+                accept=lambda result: result[1],
+            )
+            return answer
         except (ValueError, TypeError, OSError, sqlite3.Error):
             return UNAVAILABLE
+
+    def _answer(self, questions, rows, dimensions, settings, index):
+        descriptions = (
+            command_descriptions(rows)
+            if any(route["describe_command"] for route in questions.values())
+            else {}
+        )
+        passages = {}
+        for question, route in questions.items():
+            command = route["describe_command"]
+            passage = command_passage(descriptions, command) if command else None
+            if passage:
+                passages[question] = [passage]
+        direct = tuple(passages)
+        pending = {
+            question: route["search_query"]
+            for question, route in questions.items()
+            if question not in passages
+        }
+        passages.update(self._ranked_passages(rows, dimensions, settings, pending, index))
+        passages = {question: passages[question] for question in questions}
+        answers = grounded_answers(self._structured, passages)
+        unanswered_direct = {
+            question: questions[question]["search_query"]
+            for question in direct
+            if question not in answers
+        }
+        fallback = self._ranked_passages(rows, dimensions, settings, unanswered_direct, index)
+        try:
+            answers.update(grounded_answers(self._structured, fallback))
+        except (ValueError, TypeError):
+            fallback.update(
+                dict.fromkeys(question for question, group in fallback.items() if group)
+            )
+        passages.update(fallback)
+        return self._format_answers(questions, passages, answers), len(answers) == len(questions)
 
     @staticmethod
     def _format_answers(questions, passages, answers):
@@ -387,13 +443,19 @@ class DocumentationHelp:
                 )
         return "\n\n".join(parts)
 
-    def _ranked_passages(self, rows, dimensions, settings, queries_by_question):
+    def _ranked_passages(self, rows, dimensions, settings, queries_by_question, index):
         if not queries_by_question:
             return {}
         search_queries = [embedding_query(query) for query in queries_by_question.values()]
         with httpx.Client(timeout=httpx.Timeout(25, connect=5)) as http:
             try:
-                vectors = embed_texts(http, settings, search_queries, audit=self.audit)
+                vectors = cached(
+                    self.cache,
+                    "help_embeddings",
+                    [settings[:2], dimensions, search_queries],
+                    lambda: embed_texts(http, settings, search_queries, audit=self.audit),
+                    accept=lambda result: len(result[0]) == dimensions,
+                )
             except ValueError:
                 return dict.fromkeys(queries_by_question)
             if len(vectors[0]) != dimensions:
@@ -402,10 +464,17 @@ class DocumentationHelp:
             key = os.environ.get("OPENCODE_API_KEY", "").strip()
             passages = {}
             for question, group in zip(queries_by_question, candidates):
+
+                def ranked_ids(question=question, group=group):
+                    ranked = rerank_passages(http, key, question, group, audit=self.audit)
+                    return [row["id"] for row in ranked]
+
                 try:
-                    passages[question] = rerank_passages(
-                        http, key, question, group, audit=self.audit
+                    by_id = {row["id"]: row for row in group}
+                    ids = cached(
+                        self.cache, "help_search", [index, question, list(by_id)], ranked_ids
                     )
+                    passages[question] = [by_id[chunk] for chunk in ids]
                 except ValueError:
                     passages[question] = None
             return passages

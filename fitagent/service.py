@@ -326,6 +326,7 @@ class FitnessService:
         source_text=None,
         help_prefix="",
         session=None,
+        routing=None,
     ):
         question = question.strip()
         if not question:
@@ -375,6 +376,7 @@ class FitnessService:
                 history,
                 manage_goal=manage_goal,
                 explicit_plan=menu_turn,
+                routing=routing,
             )
             if tool_answer is not None:
                 return finish(tool_answer)
@@ -392,6 +394,7 @@ class FitnessService:
                     planning_reply=planning_reply,
                     pending=pending,
                     route=menu_route,
+                    routing=routing,
                 )
                 if nutrition_payload:
                     nutrition_request = nutrition_payload["nutrition_request"]

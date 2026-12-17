@@ -134,6 +134,7 @@ def test_chat_endpoint_height_confirmation_for_both_clients():
             patch.dict(app.dependency_overrides, {current_session: lambda: (1, "test")}),
             patch("fitagent.api.PostgresStorage", return_value=store),
             patch("fitagent.api.database"),
+            patch("fitagent.api.accept_request", return_value=0),
             patch("fitagent.server.build_service", return_value=service),
             patch("fitagent.server.is_today", return_value=True),
             patch("fitagent.server.remember"),

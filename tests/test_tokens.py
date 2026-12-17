@@ -118,6 +118,7 @@ def test_overlapping_calls_of_same_purpose_are_paired_even_when_completed_out_of
         assert report["last_answer"] == {"input_tokens": 200, "output_tokens": 20}
 
 
+@patch.dict("fitagent.inference.circuits", clear=True)
 def test_missing_partial_failed_and_pending_statistics_are_not_zero():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)
@@ -136,14 +137,15 @@ def test_missing_partial_failed_and_pending_statistics_are_not_zero():
             assert_error(lambda: client.generate([], None, "answer"))
         store.event("api_request", {"purpose": "answer"}, NOW)
         report = store.token_usage()
-        assert report["requests"] == report["incomplete_requests"] == 4
+        assert report["requests"] == report["incomplete_requests"] == 5
         assert report["input_tokens"] == report["total_tokens"] == 150
         assert report["output_tokens"] is None
         assert report["last_answer"]["input_tokens"] is None
-        assert "без полной статистики: 4" in usage_text(report)
+        assert "без полной статистики: 5" in usage_text(report)
         assert "TEST_SECRET" not in store.logs()
 
 
+@patch.dict("fitagent.inference.circuits", clear=True)
 def test_usage_is_counted_before_rejecting_bad_answers():
     with tempfile.TemporaryDirectory() as directory:
         store, client, service = fixture(directory)

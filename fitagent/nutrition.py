@@ -3,6 +3,7 @@
 import json
 import re
 
+from fitagent.limits import BudgetExceeded
 from fitagent.memory_schema import object_schema, string_schema, unique_object, validate_shape
 from fitagent.nutrition_schema import (
     CATALOG_QUERY_SCHEMA,
@@ -139,6 +140,8 @@ class NutritionShopping:
                 {**payload, "pending_menu": pending},
                 "nutrition_plan_fields",
             )
+        except BudgetExceeded:
+            raise
         except Exception:
             raise ValueError(NUTRITION_ERROR) from None
         continues = fields.pop("continues_menu")
@@ -195,6 +198,8 @@ class NutritionShopping:
             if ask_milk and value["action"] != "none":
                 value.update(action="clarify", question=MILK_QUESTION)
             return value
+        except BudgetExceeded:
+            raise
         except Exception:
             raise ValueError(NUTRITION_ERROR) from None
 
@@ -275,6 +280,8 @@ class NutritionShopping:
                     {**payload, "recommended_diet": diet, "catalog": searchable},
                     "nutrition_selection",
                 )["items"]
+            except BudgetExceeded:
+                raise
             except Exception:
                 return self.selection_fallback(catalog)
             indices = {item["query_index"] for item in chosen}
@@ -318,6 +325,8 @@ class NutritionShopping:
                 payload["nutrition_request"]["budget_rub"],
                 audit=catalog is None,
             )
+        except BudgetExceeded:
+            raise
         except Exception:
             self.skip_cart(failure)
             # The plan builder handles unavailable catalogs and its own retry instructions.
